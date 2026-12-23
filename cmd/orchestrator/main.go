@@ -4,18 +4,22 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/eeyung1/multi-agent-orchestrator/internal/activation"
+	"github.com/eeyung1/multi-agent-orchestrator/internal/agentlog"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/completion"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/coordination"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/enrollment"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/execution"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/locking"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/objective"
+	"github.com/eeyung1/multi-agent-orchestrator/internal/operations"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/review"
 	runflow "github.com/eeyung1/multi-agent-orchestrator/internal/run"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/scheduler"
@@ -33,7 +37,7 @@ func main() {
 	var timeout time.Duration
 	var assignmentGeneration uint64
 	var artifacts, blockers, limitations stringList
-	var enrollmentDisposition, enrollmentProvenance string
+	var enrollmentDisposition, enrollmentProvenance, logLevel string
 	var lockPath, expectedAcquisition string
 	var lockInspect, unlock, writersStopped, publishSession bool
 	flag.StringVar(&lockPath, "lock-path", "", "lock directory for --lock-inspect/--unlock")
@@ -42,6 +46,7 @@ func main() {
 	flag.StringVar(&expectedAcquisition, "expected-acquisition", "", "exact acquisition ID reported by --lock-inspect")
 	flag.BoolVar(&writersStopped, "writers-stopped", false, "human confirms no writer can hold the lock")
 	flag.BoolVar(&publishSession, "publish-session", false, "retry operational publication for a registered session (with --session and --role)")
+	flag.StringVar(&logLevel, "log-level", "off", "structured decision log level: off, debug, info, warn, error (JSON to stderr)")
 	flag.StringVar(&workspace, "workspace", ".", "target project workspace")
 	flag.StringVar(&agent, "agent", "", "agent identity prefix")
 	flag.StringVar(&role, "role", "coding-agent", "agent role")
@@ -89,6 +94,16 @@ func main() {
 	flag.StringVar(&reviewActor, "review-actor", "", "human review authority")
 	flag.Parse()
 
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	if logLevel != "off" {
+		levels := map[string]slog.Level{"debug": slog.LevelDebug, "info": slog.LevelInfo, "warn": slog.LevelWarn, "error": slog.LevelError}
+		level, ok := levels[logLevel]
+		if !ok {
+			fail(fmt.Errorf("invalid --log-level %q", logLevel))
+		}
+		logger = agentlog.New(os.Stderr, level)
+	}
+
 	if lockInspect {
 		if lockPath == "" {
 			fail(fmt.Errorf("--lock-path is required"))
@@ -107,6 +122,7 @@ func main() {
 		}
 		b, _ := json.MarshalIndent(report, "", "  ")
 		fmt.Println(string(b))
+		logger.Info("lock inspected", "operation", "lock-inspect", "outcome", fmt.Sprintf("holder_metadata_known=%t", known))
 		return
 	}
 	if unlock {
@@ -119,6 +135,7 @@ func main() {
 		}
 		b, _ := json.MarshalIndent(h, "", "  ")
 		fmt.Println(string(b))
+		logger.Info("lock recovered", "operation", "unlock", "outcome", "removed")
 		return
 	}
 
@@ -180,6 +197,7 @@ func main() {
 			fail(err)
 		}
 		fmt.Printf("objective=%s review=%s\n", objectiveID, strings.ToUpper(reviewDecision))
+		logger.Info("review decided", "operation", "review", "objective_id", objectiveID, "outcome", strings.ToUpper(reviewDecision))
 		return
 	}
 
@@ -324,13 +342,15 @@ func main() {
 	}
 	result, err := activation.Activate(workspace, agent, role)
 	if err != nil {
+		logger.Warn("activation incomplete", "operation", "activate", "outcome", "error", "session_id", result.SessionID, "state", result.State)
 		fail(err)
 	}
+	logger.Info("activation published", "operation", "activate", "session_id", result.SessionID, "state", result.State)
 	fmt.Printf("agent=%s state=%s coordination=%s\n", result.SessionID, result.State, result.CoordinationDir)
 }
 
 func fail(err error) {
-	fmt.Fprintln(os.Stderr, "orchestrator:", err)
+	fmt.Fprintln(os.Stderr, "orchestrator:", operations.RedactText(err.Error()))
 	os.Exit(1)
 }
 

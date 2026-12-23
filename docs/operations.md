@@ -203,6 +203,19 @@ Legacy locks without metadata are refused. Manually verify that no writer runs,
 then remove the directory yourself. Removing a lock never transfers a task or a
 claim.
 
+## MCP facade (read-only)
+
+`cmd/mcp-server` exposes read-only orchestrator operations over MCP on stdio:
+
+```bash
+go run ./cmd/mcp-server --workspace ~/Projects/project --purpose "operator inspection"
+```
+
+Tools: `status`, `list_objectives`, `inspect_agent`, `inspect_task`, `get_result`.
+It is a facade over the existing operations package: no writes, no ownership,
+no new authority. `--workspace` and `--purpose` are required, unknown or
+non-read-only tools are denied, and stdio messages are bounded.
+
 ## JSON and watch
 
 JSON has explicit `version: orchestrator-operations/v1`, state schema/protocol,
