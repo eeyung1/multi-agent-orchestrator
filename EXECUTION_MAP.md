@@ -220,7 +220,7 @@ limitations: <none | ...>
 | 17 | Done | optimization/execution | PR #49: handoff.go + handoff_test.go |
 | 1 | Done | optimization/execution | PR #49: keyed Ref literals; vet clean |
 | 2 | Done | optimization/execution | PR #49: gofmt + CI checks |
-| 6 | Not started | - | - |
+| 6 | Done | optimization/execution | PR #49: activation reordered; retry via --publish-session; lock order documented |
 | 3 | Done | optimization/execution | PR #49: holder metadata, Recover, CLI, tests |
 | 4 | Done | optimization/execution | PR #49: 0700/0600 + tests |
 | 5 | Done | optimization/execution | PR #49: fsutil.AtomicWrite + tests |

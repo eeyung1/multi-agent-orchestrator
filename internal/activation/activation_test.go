@@ -1,11 +1,14 @@
 package activation
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/eeyung1/multi-agent-orchestrator/internal/locking"
 )
 
 func TestActivateBootstrapsAndRegisters(t *testing.T) {
@@ -99,5 +102,36 @@ func TestActivateRefusesLegacyOperationalStateWithoutStructuredMigration(t *test
 	}
 	if _, err := Activate(root, "Codex", "backend"); err == nil {
 		t.Fatal("expected activation to fail closed on unmigrated operational state")
+	}
+}
+
+func TestActivationPendingPublicationIsRetryable(t *testing.T) {
+	root := t.TempDir()
+	initGit(t, root)
+	release, err := locking.Acquire(filepath.Join(root, lockDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := Activate(root, "Codex", "backend")
+	if !errors.Is(err, ErrPublicationPending) || result.SessionID == "" || result.State != "ACTIVE_PENDING_PUBLICATION" {
+		t.Fatalf("expected pending publication, got %+v %v", result, err)
+	}
+	release()
+	if err := PublishSession(root, result.SessionID, "backend"); err != nil {
+		t.Fatal(err)
+	}
+	meeting, err := os.ReadFile(filepath.Join(root, coordinationDir, "agentmeeting.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(meeting), result.SessionID) != 1 {
+		t.Fatalf("publication retry: %s", meeting)
+	}
+	if err := PublishSession(root, result.SessionID, "backend"); err != nil {
+		t.Fatal(err)
+	}
+	meeting, _ = os.ReadFile(filepath.Join(root, coordinationDir, "agentmeeting.md"))
+	if strings.Count(string(meeting), result.SessionID) != 1 {
+		t.Fatal("duplicate session row on idempotent retry")
 	}
 }

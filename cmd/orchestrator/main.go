@@ -35,12 +35,13 @@ func main() {
 	var artifacts, blockers, limitations stringList
 	var enrollmentDisposition, enrollmentProvenance string
 	var lockPath, expectedAcquisition string
-	var lockInspect, unlock, writersStopped bool
+	var lockInspect, unlock, writersStopped, publishSession bool
 	flag.StringVar(&lockPath, "lock-path", "", "lock directory for --lock-inspect/--unlock")
 	flag.BoolVar(&lockInspect, "lock-inspect", false, "read-only lock holder report")
 	flag.BoolVar(&unlock, "unlock", false, "recover a stale lock (requires --lock-path, --expected-acquisition, --writers-stopped)")
 	flag.StringVar(&expectedAcquisition, "expected-acquisition", "", "exact acquisition ID reported by --lock-inspect")
 	flag.BoolVar(&writersStopped, "writers-stopped", false, "human confirms no writer can hold the lock")
+	flag.BoolVar(&publishSession, "publish-session", false, "retry operational publication for a registered session (with --session and --role)")
 	flag.StringVar(&workspace, "workspace", ".", "target project workspace")
 	flag.StringVar(&agent, "agent", "", "agent identity prefix")
 	flag.StringVar(&role, "role", "coding-agent", "agent role")
@@ -124,6 +125,17 @@ func main() {
 	primary, err := filepath.Abs(workspace)
 	if err != nil {
 		fail(err)
+	}
+
+	if publishSession {
+		if session == "" {
+			fail(fmt.Errorf("--publish-session requires --session and --role"))
+		}
+		if err := activation.PublishSession(primary, session, role); err != nil {
+			fail(err)
+		}
+		fmt.Printf("session=%s published\n", session)
+		return
 	}
 
 	if reconcileLegacy {

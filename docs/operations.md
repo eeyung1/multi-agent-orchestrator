@@ -159,6 +159,23 @@ does not migrate or repair state. A malformed backlog row becomes an explicit
 diagnostic rather than a fatal error; malformed authority or operational rows
 still fail closed.
 
+## Lock order
+
+Two locks guard local authority: `.orchestrator-state-lock` for structured
+`state.json` and `.agent-coordination-lock` for the Markdown ledgers. When nesting
+is unavoidable, acquire **structured state first, coordination second**, and hold
+both only for the bounded read-modify-write. Never run Git, validators or network
+operations while holding both.
+
+Prefer sequential, non-nested acquisition. Activation registers the structured
+session, releases that lock, then publishes the ledger row. If publication fails,
+the session ID is reported and the row can be retried idempotently:
+
+```bash
+go run ./cmd/orchestrator --workspace ~/Projects/project \
+  --publish-session --session <session-id> --role <role>
+```
+
 ## Lock inspection and recovery
 
 Locks live in the primary checkout: `.orchestrator-state-lock` and
