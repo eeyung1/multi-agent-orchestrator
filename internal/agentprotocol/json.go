@@ -59,6 +59,9 @@ func Decode(data []byte, origin Origin) (Envelope, error) {
 		if _, ok := fields["work"]; ok {
 			return Envelope{}, errors.New("worker fields require v4")
 		}
+		if _, ok := fields["usage"]; ok {
+			return Envelope{}, errors.New("usage requires v4")
+		}
 	}
 	if e.ProtocolVersion == Version1 {
 		var fields map[string]json.RawMessage

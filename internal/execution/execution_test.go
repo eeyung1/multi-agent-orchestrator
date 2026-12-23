@@ -148,6 +148,9 @@ func TestRunExecutesInsideWorktree(t *testing.T) {
 	if got.ExitCode != 0 {
 		t.Fatalf("exit=%d", got.ExitCode)
 	}
+	if got.Duration <= 0 || got.StartedAt.IsZero() || got.FinishedAt.Before(got.StartedAt) {
+		t.Fatalf("Go-measured timing missing: %+v", got)
+	}
 	data, err := os.ReadFile(filepath.Join(wt, "result.txt"))
 	if err != nil {
 		t.Fatal(err)
@@ -162,6 +165,9 @@ func TestRunFailureBlocksSession(t *testing.T) {
 	result, err := Run(Request{Primary: root, Worktree: wt, SessionID: "a1", Command: Command{Program: "sh", Args: []string{"-c", "echo failed; exit 7"}}, Timeout: time.Second})
 	if err == nil || result.ExitCode != 7 {
 		t.Fatalf("expected original subprocess failure code: %+v %v", result, err)
+	}
+	if result.Duration <= 0 {
+		t.Fatalf("failed run lost its measured duration: %+v", result)
 	}
 	data, _ := os.ReadFile(filepath.Join(root, "multi-agent-orchestrator", "agentmeeting.md"))
 	if !strings.Contains(string(data), "| a1 | backend | BLOCKED |") {

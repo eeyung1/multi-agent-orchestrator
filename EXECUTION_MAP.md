@@ -229,7 +229,7 @@ limitations: <none | ...>
 | 21 | Not started | - | - |
 | 20 | Not started | - | - |
 | 7-11 | 7 Done, 8 Done, 9 Done, 10 Done (LICENSE pending owner choice), 11 Done | optimization/batch-2 | Batch 2: redacted slog handler + --log-level; RedactText shared |
-| 12 | Partial: read-only metrics projection done (tokens/cost null); usage capture, schema 5 and budget allocation remain | optimization/batch-3 | `metrics [--json]`, coverage explicit, tests |
+| 12 | Done | optimization/batch-4 | PR #52: usage capture with provenance, locked v4→v5 migration (interruption/rollback/old-reader tests), stage timestamps + latency/measured/reliability/quality/throughput metrics, advisory p90 lease. Zero-vs-unknown, replay stability, paused elapsed-vs-measured covered. |
 | 13 | Done | optimization/batch-2 | read-only MCP facade cmd/mcp-server + tests |
 | 14 | Done | optimization/batch-2 | -short skips: controller 190s -> 66s, full suite unchanged |
 | 16 | Not started | - | - |

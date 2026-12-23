@@ -143,7 +143,7 @@ func Acquire(req Request) (Result, error) {
 			st.Token = token
 			st.BaseSHA = req.Base
 			if req.Worker != nil {
-				st.WorkerDispatch = &state.WorkerDispatch{AgentID: req.Worker.AgentID, SessionID: req.Worker.SessionID, Incarnation: req.Worker.Generation, Phase: "RESERVED", Correlation: agentprotocol.WorkerCorrelation{ObjectiveID: req.Plan.ID, TaskID: candidate.ID, Generation: st.AssignmentGeneration, DispatchID: "dispatch-" + dispatchNonce[len("claim-"):]}}
+				st.WorkerDispatch = &state.WorkerDispatch{AgentID: req.Worker.AgentID, SessionID: req.Worker.SessionID, Incarnation: req.Worker.Generation, Phase: "RESERVED", ReservedUTC: time.Now().UTC().Format(time.RFC3339), Correlation: agentprotocol.WorkerCorrelation{ObjectiveID: req.Plan.ID, TaskID: candidate.ID, Generation: st.AssignmentGeneration, DispatchID: "dispatch-" + dispatchNonce[len("claim-"):]}}
 			}
 			attempt = st.Attempt
 			generation = st.AssignmentGeneration
@@ -204,6 +204,11 @@ func Acquire(req Request) (Result, error) {
 		st.SessionID = started.SessionID
 		st.Branch = started.Branch
 		st.Worktree = started.Worktree
+		if st.WorkerDispatch != nil {
+			d := *st.WorkerDispatch
+			d.PreparedUTC = time.Now().UTC().Format(time.RFC3339)
+			st.WorkerDispatch = &d
+		}
 		s.Tasks[taskKey(req.Plan.ID, selected.ID)] = st
 		return nil
 	}); err != nil {

@@ -166,9 +166,9 @@ defaults to ninety seconds and must match an existing registry policy. Cancellat
 or timeout stops the binding and records request failure; no plan is authorized.
 
 Bindings, replacement history, latest request status/digest and adoption evidence
-persist in schema 4 `state.json` using the existing local lock/atomic write/fsync
+persist in schema 5 `state.json` using the existing local lock/atomic write/fsync
 path. Request contents, proposal contents and invitation secrets are not stored
-there. Schema 1/2/3 migration preserves existing authority and creates no selection.
+there. Schema 1–4 migration preserves existing authority and creates no selection.
 Stop older writers before upgrade. Never edit ledgers/state to repair a session.
 
 Connections and pending invitations are process-local. Restart does not replay

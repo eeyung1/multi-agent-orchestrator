@@ -9,13 +9,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/eeyung1/multi-agent-orchestrator/internal/agentprotocol"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/fsutil"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/locking"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/strictjson"
 )
 
 const (
-	SchemaVersion   = 4
+	// Schema 5 adds optional provider-reported usage to results and worker
+	// dispatches. The migration is additive: no existing record is rewritten.
+	SchemaVersion   = 5
 	ProtocolVersion = "orchestrator/v1"
 	stateFile       = "state.json"
 	lockDir         = ".orchestrator-state-lock"
@@ -95,23 +98,27 @@ type Task struct {
 	BaseSHA              string              `json:"base_sha,omitempty"`
 	Blocker              string              `json:"blocker,omitempty"`
 	ValidatedHead        string              `json:"validated_head,omitempty"`
+	ValidatedUTC         string              `json:"validated_utc,omitempty"`          // when Go recorded exact-head evidence
+	ValidationDurationMS int64               `json:"validation_duration_ms,omitempty"` // Go-measured validator wall time
 	ValidationEvidence   string              `json:"validation_evidence,omitempty"`
 	AssignmentHistory    []AssignmentHistory `json:"assignment_history,omitempty"`
 }
 
 type ResultRecord struct {
-	ID                   string   `json:"id"`
-	ObjectiveID          string   `json:"objective_id"`
-	TaskID               string   `json:"task_id"`
-	SessionID            string   `json:"session_id"`
-	AssignmentGeneration uint64   `json:"assignment_generation"`
-	Branch               string   `json:"branch"`
-	HeadSHA              string   `json:"head_sha"`
-	Validation           string   `json:"validation"`
-	Artifacts            []string `json:"artifacts,omitempty"`
-	Blockers             []string `json:"blockers,omitempty"`
-	Limitations          []string `json:"limitations,omitempty"`
-	RecordedUTC          string   `json:"recorded_utc"`
+	ID                   string               `json:"id"`
+	ObjectiveID          string               `json:"objective_id"`
+	TaskID               string               `json:"task_id"`
+	SessionID            string               `json:"session_id"`
+	AssignmentGeneration uint64               `json:"assignment_generation"`
+	DispatchID           string               `json:"dispatch_id,omitempty"` // enrolled attempt identity
+	Branch               string               `json:"branch"`
+	HeadSHA              string               `json:"head_sha"`
+	Validation           string               `json:"validation"`
+	Usage                *agentprotocol.Usage `json:"usage,omitempty"`
+	Artifacts            []string             `json:"artifacts,omitempty"`
+	Blockers             []string             `json:"blockers,omitempty"`
+	Limitations          []string             `json:"limitations,omitempty"`
+	RecordedUTC          string               `json:"recorded_utc"`
 }
 
 type Review struct {
@@ -213,6 +220,13 @@ func (s *Store) read(allowLegacy bool) (Snapshot, error) {
 }
 
 func (s *Store) decode(data []byte, allowLegacy bool) (Snapshot, error) {
+	return s.decodeAt(data, allowLegacy, SchemaVersion)
+}
+
+// decodeAt is decode for a reader that understands schemas up to maxSchema.
+// Tests use it to prove that an older reader rejects a newer state file instead
+// of interpreting fields it does not know.
+func (s *Store) decodeAt(data []byte, allowLegacy bool, maxSchema int) (Snapshot, error) {
 	var snap Snapshot
 	if err := strictjson.Decode(data, &snap); err != nil {
 		return Snapshot{}, fmt.Errorf("decode orchestrator state: %w", err)
@@ -223,7 +237,8 @@ func (s *Store) decode(data []byte, allowLegacy bool) (Snapshot, error) {
 	if s.repositoryID != "" && snap.Authority.RepositoryID != s.repositoryID {
 		return Snapshot{}, errors.New("state belongs to different repository")
 	}
-	if snap.Authority.Protocol != ProtocolVersion || (snap.Authority.Schema != SchemaVersion && !(allowLegacy && (snap.Authority.Schema == 1 || snap.Authority.Schema == 2 || snap.Authority.Schema == 3))) {
+	legacy := allowLegacy && snap.Authority.Schema >= 1 && snap.Authority.Schema < maxSchema
+	if snap.Authority.Protocol != ProtocolVersion || (snap.Authority.Schema != maxSchema && !legacy) {
 		return Snapshot{}, errors.New("unsupported state schema/protocol")
 	}
 	if err := snap.validateAgentRegistry(); err != nil {
@@ -303,6 +318,10 @@ func (s *Store) write(snap Snapshot) error {
 }
 
 func (s *Store) migrateLegacy(repositoryID string) error {
+	// Every legacy schema is upgraded under the state lock. The 4->5 step is
+	// purely additive (optional usage fields), so no record is rewritten; the
+	// authority revision and audit event make the migration explicit and a
+	// failed publication leaves the old file intact for a safe retry.
 	return s.withLock(func() error {
 		snap, err := s.read(true)
 		if err != nil {

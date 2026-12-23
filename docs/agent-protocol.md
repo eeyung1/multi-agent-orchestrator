@@ -6,7 +6,7 @@ wire/domain model in `internal/agentprotocol`. Nothing in this package connects,
 enrolls, persists, schedules, supervises, or authenticates an agent.
 
 Phase 2 adds the authoritative internal Go registry in `internal/agentregistry`,
-persisted inside structured state (now schema 4). Existing managed CLI adapters, Planner
+persisted inside structured state (now schema 5). Existing managed CLI adapters, Planner
 configuration, `controller.WorkerContext` and their operational coordination
 lifecycle remain unchanged. Receiving WorkerContext does not enroll a subprocess
 in the registry. Phase 3 adds the separate `internal/agenttransport` library for
@@ -18,7 +18,7 @@ Phase 4 adds a separate local admission/session handler and Unix listener; see
 
 Phase 7 adds a separate local [operational projection](operations.md), versioned
 `orchestrator-operations/v1`. This is an output contract, not an agent wire version,
-role grant, or assignment protocol. It reads schema 4 without initialization,
+role grant, or assignment protocol. It reads schema 5 without initialization,
 migration, expiry or ownership writes. No V1–V4 message behavior, authority schema,
 transport, or fencing semantics changes. Public status/inspection omits claim
 credentials, invitation proofs, environment/configuration secrets and raw validator
@@ -219,14 +219,46 @@ claims, tasks or assignment history. This is checked on both reads and writes
 under the same state authority. Later adapter integration must deliberately bind
 these lifecycles without maintaining competing copies of the same fact.
 
-State schemas 1, 2 and 3 are migrated to schema 4 under the existing state lock. Migration
+State schemas 1–4 are migrated to schema 5 under the existing state lock. Migration
 preserves ownership/results/history and adds one audited authority revision; it
 does not enroll agents or create registry records. **Stop older controller
-binaries before upgrading.** Fresh older binaries reject schema 4, but already
+binaries before upgrading.** Fresh older binaries reject schema 5, but already
 running older writers cannot be retroactively upgraded. A missing registry with
 durable registry history is rejected rather than interpreted as an empty registry.
 Do not downgrade/edit state to retry. Existing provider configuration needs no
 migration. Configured managed dispatch stays compatible; enrolled dispatch is opt-in.
+
+### Schema 5 usage fields (decision record)
+
+- **What changed.** `ResultRecord` and `WorkerDispatch` may carry an optional
+  `usage` object, and a V4 terminal worker report (`worker_result` or
+  `worker_blocker`) may carry the same object on the envelope. Fields are input,
+  output, cached and reasoning tokens (each optional), a required provenance
+  `source`, and an optional cost estimate with amount, currency, pricing basis
+  and as-of date. `WorkerDispatch` also records optional stage timestamps
+  (reserved, prepared, sent, accepted, reported, finished), `Task` records
+  `validated_utc`, and `ResultRecord` records the enrolled `dispatch_id`.
+  `Task` also records the Go-measured validator wall time in milliseconds.
+- **Semantics.** A missing field is unknown, never zero; a reported zero is
+  kept. Cost exists only with an explicit basis, currency and date. Nothing
+  derives usage or cost from wall time or elapsed ledger entries. Stage
+  intervals are elapsed time between durable transitions: execution spans
+  acceptance to terminal report and therefore includes pauses. They are not
+  measured CPU or agent work, and a median is reported only over recorded
+  intervals with its sample count. Go-measured validator time is reported
+  separately from the reported→validated elapsed interval.
+- **Migration.** The 4→5 step is additive: no record is rewritten and no value
+  is backfilled. It runs under the existing state lock, advances authority by one
+  audited revision, and is idempotent on reopen.
+- **Interruption.** Publication uses the existing atomic write. A failure before
+  rename leaves the V4 file byte-identical; a retry migrates exactly once. A
+  post-rename failure is reported and the caller must reread.
+- **Rollback.** V5 readers still accept a V4 file through the authoritative
+  startup path, so restoring a V4 backup and retrying is safe with all writers
+  stopped. A V4 binary cannot read V5: rolling back the binary alone is not a
+  rollback, the state file must be restored from verified backup.
+- **Old readers.** The schema gate and strict JSON reject V5 (and any usage
+  field on a lower protocol version) instead of silently interpreting it.
 
 Reads reject unknown/duplicate JSON fields, malformed identities/roles, invalid
 policy/timestamps, missing history, duplicate incarnations, broken supersession
@@ -461,7 +493,7 @@ Schema 3 persists bindings, historical replacements, latest request status,
 digest and adoption evidence inside existing `state.json`; it stores no invitation
 secret or request/proposal content. Locked schema 1/2 migration preserves existing
 ownership/registry data, selects no Planner and adds one audited revision. Stop
-older writers before upgrading; current schema 4 also retains these bindings,
+older writers before upgrading; current schema 5 also retains these bindings,
 and older binaries reject it. Corrupt or missing
 binding state with durable selection history fails closed. A process restart does
 not restore transports or revive a pending request: use fresh admission and human
@@ -494,6 +526,11 @@ Go-selected worktree/branch, relevant project instructions, and bounded executio
 rules. Changes are left uncommitted for Go's owned-path check and commit. A
 terminal report or rejection is a declaration that all task writers have stopped
 and relinquished write access. This is a local trust contract, not OS enforcement.
+`worker_result` and `worker_blocker` may also carry an optional `usage` object:
+reported token counts, provenance, and an optional cost with its basis. Missing
+metrics are unknown, never zero. The controller may include a p90-derived
+advisory budget in WorkerContext; it is measurement only and never changes
+dispatch, acceptance or validation.
 
 Only Go sends assignments; agents cannot send role grants or assignments.
 Acceptance is required before progress/blocker/result. Duplicate acceptance,
@@ -521,8 +558,8 @@ ASSIGNED in the existing state resource. Completion atomically records the Go
 result and returns the exact current live worker READY. No replacement session is
 modified. See [lifecycle, crash boundaries and recovery](enrolled-workers.md).
 
-Schemas 1/2/3 migrate under the existing lock to schema 4, preserving tasks,
+Schemas 1–4 migrate under the existing lock to schema 5, preserving tasks,
 claims, results, enrolled identity and Planner evidence. Migration invents no
 worker dispatch or role assignment. Stop all older writers before upgrading;
-older binaries reject schema 4. Transports are process-local and never restored
+older binaries reject schema 5. Transports are process-local and never restored
 from durable dispatch records.

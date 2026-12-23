@@ -68,7 +68,45 @@ func RegistryDecision(value string) error {
 	return nil
 }
 
+// validateRecordedUsage accepts usage only from schema 5 and only when it is
+// well-formed provider-reported data. Absent usage is unknown, never zero.
+func (s Snapshot) validateRecordedUsage() error {
+	for id, r := range s.Results {
+		if r.Usage != nil {
+			if s.Authority.Schema < 5 {
+				return errors.New("result usage requires schema 5")
+			}
+			if err := r.Usage.Validate(); err != nil {
+				return fmt.Errorf("result %s usage: %w", id, err)
+			}
+		}
+		if r.DispatchID != "" && (s.Authority.Schema < 5 || len(r.DispatchID) > 256) {
+			return fmt.Errorf("result %s dispatch identity is invalid for this schema", id)
+		}
+	}
+	for id, t := range s.Tasks {
+		if t.ValidationDurationMS != 0 {
+			if s.Authority.Schema < 5 || t.ValidationDurationMS < 0 {
+				return fmt.Errorf("task %s validation duration is invalid for this schema", id)
+			}
+		}
+		if t.ValidatedUTC == "" {
+			continue
+		}
+		if s.Authority.Schema < 5 {
+			return errors.New("validation timestamp requires schema 5")
+		}
+		if _, err := time.Parse(time.RFC3339, t.ValidatedUTC); err != nil {
+			return fmt.Errorf("task %s validated_utc: %w", id, err)
+		}
+	}
+	return nil
+}
+
 func (s Snapshot) validateAgentRegistry() error {
+	if err := s.validateRecordedUsage(); err != nil {
+		return err
+	}
 	if err := s.validateWorkerDispatches(); err != nil {
 		return err
 	}
@@ -84,7 +122,7 @@ func (s Snapshot) validateAgentRegistry() error {
 		}
 		return nil
 	}
-	if (s.Authority.Schema != SchemaVersion && s.Authority.Schema != 2 && s.Authority.Schema != 3) || r.StaleAfterNS <= 0 || r.ObservedAt.IsZero() || r.Sessions == nil {
+	if (s.Authority.Schema < 2 || s.Authority.Schema > SchemaVersion) || r.StaleAfterNS <= 0 || r.ObservedAt.IsZero() || r.Sessions == nil {
 		return errors.New("malformed agent registry header")
 	}
 	if uint64(len(r.Sessions)) != uint64(r.LastGeneration) {
