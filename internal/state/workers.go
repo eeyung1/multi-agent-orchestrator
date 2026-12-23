@@ -16,6 +16,7 @@ type WorkerDispatch struct {
 	Correlation agentprotocol.WorkerCorrelation `json:"correlation"`
 	Phase       string                          `json:"phase"`            // RESERVED -> SENT -> ACCEPTED -> REPORTED -> FINISHED; failures -> FAILED
 	Detail      string                          `json:"detail,omitempty"` // bounded latest progress/terminal evidence
+	Usage       *agentprotocol.Usage            `json:"usage,omitempty"`  // provider-reported; nil is unknown, never zero
 }
 
 // CheckWorkerSession is a pure check inside the caller's authoritative state
@@ -54,6 +55,14 @@ func (s Snapshot) validateWorkerDispatches() error {
 		}
 		if s.Authority.Schema < 4 || d.AgentID.Validate() != nil || d.SessionID.Validate() != nil || d.Incarnation == 0 || d.Correlation.Validate() != nil || d.Correlation.ObjectiveID != objective || d.Correlation.TaskID != task || d.Correlation.Generation != generation || len(d.Detail) > 8192 || s.AgentRegistry == nil {
 			return errors.New("invalid worker dispatch identity")
+		}
+		if d.Usage != nil {
+			if s.Authority.Schema < 5 {
+				return errors.New("worker usage requires schema 5")
+			}
+			if err := d.Usage.Validate(); err != nil {
+				return fmt.Errorf("worker usage: %w", err)
+			}
 		}
 		a, ok := s.AgentRegistry.Sessions[d.SessionID]
 		if !ok || a.Identity.AgentID != d.AgentID || a.Generation != d.Incarnation || seen[d.Correlation.DispatchID] {

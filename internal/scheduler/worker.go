@@ -119,6 +119,12 @@ func workerEvent(ctx context.Context, workspace string, ref state.AgentRef, e ag
 		}
 		next.Detail = e.Work.Detail
 		next.LastMessage = e.Type
+		if e.Usage != nil {
+			// One terminal report describes the whole attempt. Copy so the
+			// stored record cannot change with the caller's envelope.
+			usage := *e.Usage
+			next.Usage = &usage
+		}
 		t.WorkerDispatch = &next
 		s.Tasks[k] = t
 		return nil

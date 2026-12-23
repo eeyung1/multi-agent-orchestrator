@@ -57,10 +57,10 @@ it does not prove an external process is alive.
 
 New/empty workspaces show `PROJECT_NOT_INITIALIZED` without creating Git, state,
 enrollment, registry records or audit events. A missing state file in an existing
-coordination directory fails closed. Existing state must be current schema 4;
+coordination directory fails closed. Existing state must be current schema 5;
 status never performs automatic migration or repair.
 
-Schema 4 does not persist the run's concurrency policy. Supply the trusted policy
+State does not persist the run's concurrency policy. Supply the trusted policy
 file to display its limit:
 
 ```bash
@@ -223,15 +223,18 @@ projection over authority that already exists:
 
 - Per objective: task count, attempts, maximum assignment generation, tasks by
   status, validation and review states, collected results with their recorded
-  span.
+  span, and provider-reported token/cost totals when a result carries them.
 - System: audit event count, recorded span, events by operation, and the
   existing assignment/blocked/completed counts.
 - Coverage is explicit. Stage timestamps are `PARTIAL` (only audit and result
-  times exist), token usage and cost are `UNAVAILABLE` and serialize as `null` -
-  they are never inferred from wall time.
+  times exist). Token usage and cost are `AVAILABLE` only when every collected
+  result reported them, `PARTIAL` when some did, and `UNAVAILABLE` (serialized as
+  `null`) when none did - they are never inferred from wall time.
 
-It records nothing and writes nothing. Provider usage capture and any schema
-change for persistent metrics are separate work.
+It records nothing and writes nothing. Usage arrives only through an agent's
+terminal worker report and is preserved verbatim; an unreported metric stays
+unknown rather than becoming zero. Budget leases are decided separately in
+`internal/budget` and remain advisory until acceptance data is reliable.
 
 ## JSON and watch
 
@@ -321,7 +324,7 @@ operation, revision and timestamp (latest twenty); role/Planner decisions and
 session reasons retain their existing attribution. Recovery records the supplied
 human actor/reason in existing state/evidence. Output is never authority.
 
-State/registry/tasks/bindings/results come from one atomically published schema-4
+State/registry/tasks/bindings/results come from one atomically published schema-5
 snapshot. The reader brackets one atomic ledger read and exact-ref host
 observations with equal structured authority revisions, retrying at most three
 times. No new lock order, lock stealing or presentation database is introduced.

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/eeyung1/multi-agent-orchestrator/internal/agentprotocol"
+	"github.com/eeyung1/multi-agent-orchestrator/internal/state"
 )
 
 func fixedOptions() Options {
@@ -34,6 +35,42 @@ func TestMetricsProjectionIsReadOnlyAndExplicit(t *testing.T) {
 	}
 	if after := data(t, f.path); string(before) != string(after) {
 		t.Fatal("metrics mutated structured state")
+	}
+}
+
+func TestMetricsReportRecordedUsageAndCoverage(t *testing.T) {
+	f := setup(t)
+	in, out := int64(10), int64(4)
+	cost := &agentprotocol.Cost{Amount: 0.5, Currency: "USD", Basis: "list price", AsOf: "2026-12-23"}
+	err := f.store.Update("test", "seed-result-usage", func(s *state.Snapshot) error {
+		s.Objectives["o"] = state.Objective{ID: "o", Status: "ACTIVE"}
+		s.Tasks["o::t"] = state.Task{ID: "t", ObjectiveID: "o", Status: "COMPLETE", AssignmentGeneration: 1, SessionID: "managed-session", ResultID: "o::t::1"}
+		s.Results["o::t::1"] = state.ResultRecord{ID: "o::t::1", ObjectiveID: "o", TaskID: "t", SessionID: "managed-session", AssignmentGeneration: 1, Branch: "b", HeadSHA: "head", Validation: "pass", RecordedUTC: "2026-12-23T10:00:00Z", Usage: &agentprotocol.Usage{InputTokens: &in, OutputTokens: &out, Source: "test", Cost: cost}}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := Open(f.root, fixedOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := r.Metrics(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Objectives) != 1 {
+		t.Fatalf("objectives: %+v", m.Objectives)
+	}
+	o := m.Objectives[0]
+	if o.Usage == nil || o.Usage.InputTokens == nil || *o.Usage.InputTokens != 10 || o.Usage.OutputTokens == nil || *o.Usage.OutputTokens != 4 || o.Usage.CachedTokens != nil {
+		t.Fatalf("token aggregation invented or dropped values: %+v", o.Usage)
+	}
+	if o.Cost == nil || o.Cost.Amount != 0.5 || o.Cost.Currency != "USD" {
+		t.Fatalf("cost aggregation: %+v", o.Cost)
+	}
+	if m.Coverage.TokenUsage != Available || m.Coverage.Cost != Available {
+		t.Fatalf("coverage with a fully reporting result: %+v", m.Coverage)
 	}
 }
 

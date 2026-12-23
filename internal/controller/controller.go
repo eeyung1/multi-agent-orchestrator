@@ -618,7 +618,12 @@ func dependencyBase(primary, objectiveID, base string, t objective.Task, s state
 	return "", "Prerequisite branches are divergent. The human integration authority must reconcile them before this task can run; Planner will not merge them."
 }
 func input(workspace, objectiveID string, t state.Task) review.ResultInput {
-	return review.ResultInput{Workspace: workspace, ObjectiveID: objectiveID, TaskID: t.ID, SessionID: t.SessionID, Token: t.Token, Branch: t.Branch, Worktree: t.Worktree, AssignmentGeneration: t.AssignmentGeneration}
+	in := review.ResultInput{Workspace: workspace, ObjectiveID: objectiveID, TaskID: t.ID, SessionID: t.SessionID, Token: t.Token, Branch: t.Branch, Worktree: t.Worktree, AssignmentGeneration: t.AssignmentGeneration}
+	if t.WorkerDispatch != nil {
+		// Carry only what the agent actually reported; nil stays unknown.
+		in.Usage = t.WorkerDispatch.Usage
+	}
+	return in
 }
 func digest(v any) string {
 	b, _ := json.Marshal(v)

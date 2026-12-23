@@ -407,11 +407,12 @@ func TestCorruptionFailsClosedWithoutMigrationOrRepair(t *testing.T) {
 				}
 			}()
 			bad := []byte("{invalid")
+			schema := fmt.Sprintf(`"schema": %d`, state.SchemaVersion)
 			if mode == "duplicate" {
-				bad = bytes.Replace(original, []byte(`"schema": 4`), []byte(`"schema": 4,"schema": 4`), 1)
+				bad = bytes.Replace(original, []byte(schema), []byte(schema+","+schema), 1)
 			}
 			if mode == "legacy" {
-				bad = bytes.Replace(original, []byte(`"schema": 4`), []byte(`"schema": 3`), 1)
+				bad = bytes.Replace(original, []byte(schema), []byte(`"schema": 3`), 1)
 			}
 			if mode == "missing-objective" {
 				var s state.Snapshot
@@ -447,6 +448,27 @@ func TestCorruptionFailsClosedWithoutMigrationOrRepair(t *testing.T) {
 				t.Fatal("inspection rewrote corrupt state")
 			}
 		})
+	}
+}
+
+func TestWorkerTerminalUsageIsRecordedVerbatim(t *testing.T) {
+	f := setup(t)
+	ref := f.agent(t, "future-a", "session-a", agentprotocol.RoleWorker)
+	_, as := f.acquire(t, ref)
+	f.accept(t, as[0])
+	d := as[0].WorkerDispatch
+	in, out := int64(120), int64(30)
+	err := scheduler.WorkerEvent(f.root, state.AgentRef{AgentID: d.AgentID, SessionID: d.SessionID, Generation: d.Incarnation}, agentprotocol.Envelope{ProtocolVersion: agentprotocol.Version4, AgentID: d.AgentID, SessionID: d.SessionID, Type: agentprotocol.WorkerResult, Work: &agentprotocol.WorkerMessage{Correlation: d.Correlation, Detail: "writers stopped"}, Usage: &agentprotocol.Usage{InputTokens: &in, OutputTokens: &out, Source: "worker-envelope"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := f.store.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := s.Tasks["objective::task-0"].WorkerDispatch.Usage
+	if u == nil || *u.InputTokens != 120 || *u.OutputTokens != 30 || u.Source != "worker-envelope" || u.CachedTokens != nil {
+		t.Fatalf("recorded usage: %+v", u)
 	}
 }
 

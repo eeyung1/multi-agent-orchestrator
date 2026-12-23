@@ -42,7 +42,7 @@ func project(workspace, repositoryID string, s *state.Snapshot, ledger coordinat
 		v.Attention = append(v.Attention, Attention{Code: "REPOSITORY_ENROLLMENT_REQUIRED", Severity: "action", Message: "Repository authority is not enrolled for execution.", Action: "Use the existing explicit repository enrollment/reconciliation flow."})
 	}
 	if opt.MaxWorkers == nil {
-		v.Limitations = append(v.Limitations, "Concurrency policy is not persisted in schema 4; provide --config or inspect from the owning host console.")
+		v.Limitations = append(v.Limitations, "Concurrency policy is not persisted in state; provide --config or inspect from the owning host console.")
 	}
 	for key, r := range s.Reviews {
 		if r.ObjectiveID != key || s.Objectives[key].ID == "" || (r.Status != "AWAITING_REVIEW" && r.Status != "APPROVED" && r.Status != "CHANGES_REQUESTED") {
@@ -201,7 +201,7 @@ func project(workspace, repositoryID string, s *state.Snapshot, ledger coordinat
 			if !ok || r.ID != t.ResultID || r.TaskID != t.ID || r.ObjectiveID != t.ObjectiveID || r.AssignmentGeneration != t.AssignmentGeneration || r.SessionID != t.SessionID {
 				return Snapshot{}, ErrAuthority
 			}
-			p.Result = &Result{ID: r.ID, Head: r.HeadSHA, RecordedAt: r.RecordedUTC, EvidencePresent: r.Validation != "", Artifacts: append([]string{}, r.Artifacts...)}
+			p.Result = &Result{ID: r.ID, Head: r.HeadSHA, RecordedAt: r.RecordedUTC, EvidencePresent: r.Validation != "", Artifacts: append([]string{}, r.Artifacts...), Usage: r.Usage}
 		}
 		for _, h := range t.AssignmentHistory {
 			history := History{Assignment: Assignment{ObjectiveID: t.ObjectiveID, TaskID: t.ID, Generation: h.AssignmentGeneration}, Owner: ownerOf(h.SessionID, h.WorkerDispatch), Attempt: h.Attempt, Branch: h.Branch, Worktree: h.Worktree, Blocker: h.Blocker}

@@ -103,11 +103,12 @@ type History struct {
 	DispatchPhase string     `json:"dispatch_phase,omitempty"`
 }
 type Result struct {
-	ID              string   `json:"id"`
-	Head            string   `json:"head"`
-	RecordedAt      string   `json:"recorded_at"`
-	EvidencePresent bool     `json:"validation_evidence_present"`
-	Artifacts       []string `json:"artifacts"`
+	ID              string               `json:"id"`
+	Head            string               `json:"head"`
+	RecordedAt      string               `json:"recorded_at"`
+	EvidencePresent bool                 `json:"validation_evidence_present"`
+	Artifacts       []string             `json:"artifacts"`
+	Usage           *agentprotocol.Usage `json:"usage"`
 }
 type Task struct {
 	Assignment        Assignment                `json:"assignment"`

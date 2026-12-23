@@ -266,7 +266,146 @@ func TestV3MigrationPreservesPlannerAndTaskIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.Authority.Schema != 4 || !reflect.DeepEqual(before.Tasks, after.Tasks) || !reflect.DeepEqual(before.AgentRegistry, after.AgentRegistry) || !reflect.DeepEqual(before.Objectives, after.Objectives) || after.Tasks["o::t"].WorkerDispatch != nil {
+	if after.Authority.Schema != SchemaVersion || !reflect.DeepEqual(before.Tasks, after.Tasks) || !reflect.DeepEqual(before.AgentRegistry, after.AgentRegistry) || !reflect.DeepEqual(before.Objectives, after.Objectives) || after.Tasks["o::t"].WorkerDispatch != nil {
 		t.Fatal("migration changed ownership or invented dispatch")
+	}
+}
+
+func TestV4UsageMigrationIsAdditiveAndIdempotent(t *testing.T) {
+	store, err := Open(t.TempDir(), "repo:test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := store.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	before.Authority.Schema = 4
+	before.Tasks["o::t"] = Task{ID: "t", ObjectiveID: "o", Status: "COMPLETE", AssignmentGeneration: 2, ResultID: "o::t::2", Branch: "agent/t", Worktree: "preserved"}
+	before.Results["o::t::2"] = ResultRecord{ID: "o::t::2", ObjectiveID: "o", TaskID: "t", AssignmentGeneration: 2, Branch: "agent/t", HeadSHA: "head", Validation: "pass", RecordedUTC: "2026-12-23T10:00:00Z"}
+	writeFixture(t, store.path, before)
+
+	reopened, err := Open(store.primary, "repo:test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := reopened.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Authority.Schema != SchemaVersion || after.Authority.Generation != before.Authority.Generation+1 {
+		t.Fatalf("schema/generation after migration: %d/%d", after.Authority.Schema, after.Authority.Generation)
+	}
+	if !reflect.DeepEqual(before.Tasks, after.Tasks) || !reflect.DeepEqual(before.Results, after.Results) {
+		t.Fatal("additive migration rewrote tasks or results")
+	}
+	if after.Tasks["o::t"].WorkerDispatch != nil || after.Results["o::t::2"].Usage != nil {
+		t.Fatal("migration invented usage or dispatch")
+	}
+	if len(after.Events) != len(before.Events)+1 || after.Events[len(after.Events)-1].Operation != "state-schema-migration" {
+		t.Fatal("migration was not audited once")
+	}
+	if _, err := Open(store.primary, "repo:test"); err != nil {
+		t.Fatal(err)
+	}
+	again, err := reopened.Read()
+	if err != nil || !reflect.DeepEqual(after, again) {
+		t.Fatal("migration repeated on reopen")
+	}
+}
+
+func TestInterruptedV4MigrationLeavesV4IntactAndRetries(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("requires directory write permission enforcement")
+	}
+	store, err := Open(t.TempDir(), "repo:test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := store.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	before.Authority.Schema = 4
+	writeFixture(t, store.path, before)
+	original, err := os.ReadFile(store.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Dir(store.path), 0500); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(store.primary, "repo:test"); err == nil {
+		t.Fatal("migration reported success without publishing")
+	}
+	if err := os.Chmod(filepath.Dir(store.path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := os.ReadFile(store.path)
+	if err != nil || !bytes.Equal(original, kept) {
+		t.Fatal("interrupted migration changed the v4 file")
+	}
+	// Rollback policy: the untouched v4 file is still readable by a v4 reader.
+	if _, err := store.decodeAt(kept, false, 4); err != nil {
+		t.Fatalf("v4 reader cannot read the preserved file: %v", err)
+	}
+	reopened, err := Open(store.primary, "repo:test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := reopened.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Authority.Schema != SchemaVersion || after.Authority.Generation != before.Authority.Generation+1 {
+		t.Fatal("retry did not migrate exactly once")
+	}
+}
+
+func TestOlderReaderRejectsNewerSchema(t *testing.T) {
+	store, err := Open(t.TempDir(), "repo:test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.decodeAt(data, false, 4); err == nil {
+		t.Fatal("a schema-4 reader accepted schema 5")
+	}
+	if _, err := store.decodeAt(data, false, SchemaVersion); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUsageRequiresSchema5AndPersists(t *testing.T) {
+	store, err := Open(t.TempDir(), "repo:test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, out := int64(120), int64(30)
+	if err := store.Update("test", "record-usage", func(s *Snapshot) error {
+		s.Results["r"] = ResultRecord{ID: "r", ObjectiveID: "o", TaskID: "t", AssignmentGeneration: 1, Branch: "b", HeadSHA: "head", Validation: "pass", RecordedUTC: "2026-12-23T10:00:00Z", Usage: &agentprotocol.Usage{InputTokens: &in, OutputTokens: &out, Source: "worker-envelope"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := store.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := after.Results["r"].Usage
+	if u == nil || *u.InputTokens != 120 || *u.OutputTokens != 30 || u.Source != "worker-envelope" || u.CachedTokens != nil {
+		t.Fatalf("usage not preserved exactly: %+v", u)
+	}
+	after.Authority.Schema = 4
+	writeFixture(t, store.path, after)
+	if _, err := Open(store.primary, "repo:test"); err == nil {
+		t.Fatal("usage was accepted under schema 4")
 	}
 }

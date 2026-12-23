@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/eeyung1/multi-agent-orchestrator/internal/agentprotocol"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/coordination"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/enrollment"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/repository"
@@ -19,6 +20,7 @@ type ResultInput struct {
 	ValidatedHead                                                                  string
 	AssignmentGeneration                                                           uint64
 	Artifacts, Blockers, Limitations                                               []string
+	Usage                                                                          *agentprotocol.Usage
 }
 type Package struct {
 	Objective state.Objective      `json:"objective"`
@@ -63,7 +65,7 @@ func Collect(in ResultInput) (state.ResultRecord, error) {
 			return state.ResultRecord{}, errors.New("validated result session has not completed")
 		}
 	}
-	rec := state.ResultRecord{ID: fmt.Sprintf("%s::%s::%d", in.ObjectiveID, in.TaskID, in.AssignmentGeneration), ObjectiveID: in.ObjectiveID, TaskID: in.TaskID, SessionID: in.SessionID, AssignmentGeneration: in.AssignmentGeneration, Branch: branch, HeadSHA: head, Validation: in.Validation, Artifacts: in.Artifacts, Blockers: in.Blockers, Limitations: in.Limitations, RecordedUTC: time.Now().UTC().Format(time.RFC3339)}
+	rec := state.ResultRecord{ID: fmt.Sprintf("%s::%s::%d", in.ObjectiveID, in.TaskID, in.AssignmentGeneration), ObjectiveID: in.ObjectiveID, TaskID: in.TaskID, SessionID: in.SessionID, AssignmentGeneration: in.AssignmentGeneration, Branch: branch, HeadSHA: head, Validation: in.Validation, Usage: in.Usage, Artifacts: in.Artifacts, Blockers: in.Blockers, Limitations: in.Limitations, RecordedUTC: time.Now().UTC().Format(time.RFC3339)}
 	err = store.Update("ORCHESTRATOR", "collect-result", func(s *state.Snapshot) error {
 		if s.Objectives[in.ObjectiveID].AuthorizedBy != "" && in.ValidatedHead == "" {
 			return errors.New("managed objectives require controller-recorded exact-head validation")
@@ -87,6 +89,10 @@ func Collect(in ResultInput) (state.ResultRecord, error) {
 		}
 		if old, ok := s.Results[rec.ID]; ok && old.HeadSHA != rec.HeadSHA {
 			return errors.New("result generation already recorded with different head")
+		} else if ok && rec.Usage == nil {
+			// Reconciliation may re-collect the same revision without usage;
+			// never erase evidence that was already recorded.
+			rec.Usage = old.Usage
 		}
 		if err := s.CheckWorkerResult(t, time.Now().UTC()); err != nil {
 			return err

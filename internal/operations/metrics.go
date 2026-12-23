@@ -5,8 +5,12 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strconv"
+	"strings"
 	"text/tabwriter"
 	"time"
+
+	"github.com/eeyung1/multi-agent-orchestrator/internal/agentprotocol"
 )
 
 // MetricsVersion is the versioned contract of the read-only metrics projection.
@@ -32,8 +36,8 @@ type Metrics struct {
 	Limitations   []string           `json:"limitations"`
 }
 
-// ObjectiveMetrics aggregates one objective. Usage and Cost are null until the
-// orchestrator actually records provider-reported values.
+// ObjectiveMetrics aggregates one objective. Usage and Cost stay null when no
+// result reported them; a reported zero is kept distinct from unknown.
 type ObjectiveMetrics struct {
 	ObjectiveID       string         `json:"objective_id"`
 	Status            string         `json:"authoritative_status"`
@@ -57,11 +61,14 @@ type ResultMetrics struct {
 	LastRecordedUTC  string `json:"last_recorded_utc,omitempty"`
 }
 
-// UsageMetrics is populated only from provider-reported usage with provenance.
+// UsageMetrics sums only reported token metrics. A nil field is unknown, not
+// zero. Source lists the provenance values that contributed, sorted.
 type UsageMetrics struct {
-	InputTokens  int    `json:"input_tokens"`
-	OutputTokens int    `json:"output_tokens"`
-	Source       string `json:"source"`
+	InputTokens     *int64 `json:"input_tokens"`
+	OutputTokens    *int64 `json:"output_tokens"`
+	CachedTokens    *int64 `json:"cached_tokens,omitempty"`
+	ReasoningTokens *int64 `json:"reasoning_tokens,omitempty"`
+	Source          string `json:"source"`
 }
 
 // CostMetrics is an estimate with an explicit basis, never inferred from time.
@@ -115,7 +122,7 @@ func projectMetrics(snap Snapshot) Metrics {
 		Limitations: []string{
 			"Worker stage timestamps (dispatch, claim, worktree, execution, validation, review) are not persisted; only audit events and result recording times exist.",
 			"Audit events carry no objective ID, so per-objective stage timing cannot be attributed.",
-			"Provider token usage and cost are not recorded; they are null, never inferred from wall time.",
+			"Provider token usage and cost are recorded only when an agent reports them; unreported values are null and are never inferred from wall time.",
 			"Elapsed time between recorded events includes queue waits and explicit pauses.",
 		},
 	}
@@ -128,6 +135,17 @@ func projectMetrics(snap Snapshot) Metrics {
 		byObjective[id] = o
 		return o
 	}
+	usage := map[string]*usageTotals{}
+	getUsage := func(id string) *usageTotals {
+		if u, ok := usage[id]; ok {
+			return u
+		}
+		u := &usageTotals{}
+		usage[id] = u
+		return u
+	}
+	collected, withTokens, withCost := 0, 0, 0
+	costKeys := map[string]bool{}
 	for _, o := range snap.Objectives {
 		entry := get(o.ID)
 		entry.Status, entry.ReviewStatus = o.Status, o.ReviewStatus
@@ -144,8 +162,19 @@ func projectMetrics(snap Snapshot) Metrics {
 		entry.ReviewByState[orUnknown(task.ReviewStatus)]++
 		if task.Result != nil {
 			entry.Results.Collected++
+			collected++
 			if task.Result.EvidencePresent {
 				entry.Results.EvidencePresent++
+			}
+			if u := task.Result.Usage; u != nil {
+				if u.InputTokens != nil || u.OutputTokens != nil {
+					withTokens++
+				}
+				if u.Cost != nil {
+					withCost++
+					costKeys[u.Cost.Currency+"|"+u.Cost.Basis+"|"+u.Cost.AsOf] = true
+				}
+				getUsage(task.Assignment.ObjectiveID).add(*u)
 			}
 			if entry.Results.FirstRecordedUTC == "" || task.Result.RecordedAt < entry.Results.FirstRecordedUTC {
 				entry.Results.FirstRecordedUTC = task.Result.RecordedAt
@@ -154,6 +183,18 @@ func projectMetrics(snap Snapshot) Metrics {
 				entry.Results.LastRecordedUTC = task.Result.RecordedAt
 			}
 		}
+	}
+	for id, entry := range byObjective {
+		if u := usage[id]; u != nil {
+			entry.Usage = u.usage()
+			entry.Cost = u.cost()
+		}
+	}
+	m.Coverage.TokenUsage = coverageCount(withTokens, collected)
+	m.Coverage.Cost = coverageCount(withCost, collected)
+	if len(costKeys) > 1 {
+		// Mixed pricing bases or currencies are not summed into one number.
+		m.Coverage.Cost = Partial
 	}
 	for _, entry := range byObjective {
 		m.Objectives = append(m.Objectives, *entry)
@@ -187,6 +228,115 @@ func projectMetrics(snap Snapshot) Metrics {
 	return m
 }
 
+// usageTotals sums only reported values. A field stays unknown unless at least
+// one result reported it, so a sum of zeros never stands in for "no data".
+type usageTotals struct {
+	input, output, cached, reasoning             int64
+	hasInput, hasOutput, hasCached, hasReasoning bool
+	sources                                      map[string]bool
+	costs                                        map[string]costTotal
+}
+
+type costTotal struct {
+	amount                float64
+	currency, basis, asOf string
+}
+
+func (u *usageTotals) add(v agentprotocol.Usage) {
+	if u.sources == nil {
+		u.sources, u.costs = map[string]bool{}, map[string]costTotal{}
+	}
+	if v.InputTokens != nil {
+		u.input, u.hasInput = u.input+*v.InputTokens, true
+	}
+	if v.OutputTokens != nil {
+		u.output, u.hasOutput = u.output+*v.OutputTokens, true
+	}
+	if v.CachedTokens != nil {
+		u.cached, u.hasCached = u.cached+*v.CachedTokens, true
+	}
+	if v.ReasoningTokens != nil {
+		u.reasoning, u.hasReasoning = u.reasoning+*v.ReasoningTokens, true
+	}
+	if v.Source != "" {
+		u.sources[v.Source] = true
+	}
+	if v.Cost != nil {
+		k := v.Cost.Currency + "|" + v.Cost.Basis + "|" + v.Cost.AsOf
+		c := u.costs[k]
+		c.amount += v.Cost.Amount
+		c.currency, c.basis, c.asOf = v.Cost.Currency, v.Cost.Basis, v.Cost.AsOf
+		u.costs[k] = c
+	}
+}
+
+func (u *usageTotals) usage() *UsageMetrics {
+	if !u.hasInput && !u.hasOutput && !u.hasCached && !u.hasReasoning {
+		return nil
+	}
+	sources := make([]string, 0, len(u.sources))
+	for s := range u.sources {
+		sources = append(sources, s)
+	}
+	sort.Strings(sources)
+	m := &UsageMetrics{Source: strings.Join(sources, ",")}
+	if u.hasInput {
+		n := u.input
+		m.InputTokens = &n
+	}
+	if u.hasOutput {
+		n := u.output
+		m.OutputTokens = &n
+	}
+	if u.hasCached {
+		n := u.cached
+		m.CachedTokens = &n
+	}
+	if u.hasReasoning {
+		n := u.reasoning
+		m.ReasoningTokens = &n
+	}
+	return m
+}
+
+// cost returns one estimate only when every reported cost shares a currency,
+// basis and date. Otherwise the caller gets nil rather than a meaningless sum.
+func (u *usageTotals) cost() *CostMetrics {
+	if len(u.costs) != 1 {
+		return nil
+	}
+	for _, c := range u.costs {
+		return &CostMetrics{Amount: c.amount, Currency: c.currency, Basis: c.basis, AsOf: c.asOf}
+	}
+	return nil
+}
+
+func coverageCount(present, total int) string {
+	switch {
+	case present == 0:
+		return Unavailable
+	case present == total:
+		return Available
+	default:
+		return Partial
+	}
+}
+
+// tokenCell keeps an unreported metric visibly unknown instead of printing 0.
+func tokenCell(v *int64) string {
+	if v == nil {
+		return "-"
+	}
+	return strconv.FormatInt(*v, 10)
+}
+
+func costCell(c *CostMetrics) string {
+	if c == nil {
+		return "-"
+	}
+	return fmt.Sprintf("%.2f %s", c.Amount, c.Currency)
+}
+
 func orUnknown(s string) string {
 	if s == "" {
 		return "UNKNOWN"
@@ -199,9 +349,13 @@ func WriteHumanMetrics(out io.Writer, m Metrics) error {
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	fmt.Fprintf(w, "METRICS (read-only)\nWorkspace: %q  Revision: %d  Observed: %s\nCoverage: stage_timestamps=%s token_usage=%s cost=%s\n",
 		m.Workspace, m.StateRevision, m.ObservedAt.Format(time.RFC3339), m.Coverage.StageTimestamps, m.Coverage.TokenUsage, m.Coverage.Cost)
-	fmt.Fprintln(w, "\nOBJECTIVE\tSTATUS\tREVIEW\tTASKS\tATTEMPTS\tMAX GEN\tRESULTS\tEVIDENCE")
+	fmt.Fprintln(w, "\nOBJECTIVE\tSTATUS\tREVIEW\tTASKS\tATTEMPTS\tMAX GEN\tRESULTS\tEVIDENCE\tIN TOK\tOUT TOK\tCOST")
 	for _, o := range m.Objectives {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\n", o.ObjectiveID, o.Status, o.ReviewStatus, o.Tasks, o.Attempts, o.MaxGeneration, o.Results.Collected, o.Results.EvidencePresent)
+		var in, out *int64
+		if o.Usage != nil {
+			in, out = o.Usage.InputTokens, o.Usage.OutputTokens
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%s\t%s\t%s\n", o.ObjectiveID, o.Status, o.ReviewStatus, o.Tasks, o.Attempts, o.MaxGeneration, o.Results.Collected, o.Results.EvidencePresent, tokenCell(in), tokenCell(out), costCell(o.Cost))
 	}
 	fmt.Fprintf(w, "\nAudit events: %d  first=%s  last=%s\n", m.System.AuditEvents, m.System.FirstEventUTC, m.System.LastEventUTC)
 	fmt.Fprintln(w, "LIMITATIONS")
