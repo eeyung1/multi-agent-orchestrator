@@ -578,3 +578,14 @@ func TestAdmissionRequiresHumanAndRejectsScopeInstructionDrift(t *testing.T) {
 		t.Fatal("stale instruction recon accepted")
 	}
 }
+
+// slowIntegration marks a filesystem-heavy end-to-end case that the development
+// loop may skip with -short. It is always required in the full suite. These
+// cases use t.Setenv, which forbids parallel execution, so short mode is the
+// supported way to trim the loop.
+func slowIntegration(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("slow integration case; run without -short")
+	}
+}

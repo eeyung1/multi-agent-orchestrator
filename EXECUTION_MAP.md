@@ -228,8 +228,10 @@ limitations: <none | ...>
 | 18 | Not started | - | - |
 | 21 | Not started | - | - |
 | 20 | Not started | - | - |
-| 7-11 | 7 Done, 8 Done, 9 Done, 10 Done (LICENSE pending owner choice), 11 Not started | optimization/execution | PR #49: fuzz+bench; documented context roots; Makefile/lint config; SECURITY/CONTRIBUTING/PR template |
+| 7-11 | 7 Done, 8 Done, 9 Done, 10 Done (LICENSE pending owner choice), 11 Done | optimization/batch-2 | Batch 2: redacted slog handler + --log-level; RedactText shared |
 | 12 | Not started | - | - |
+| 13 | Done | optimization/batch-2 | read-only MCP facade cmd/mcp-server + tests |
+| 14 | Done | optimization/batch-2 | -short skips: controller 190s -> 66s, full suite unchanged |
 | 16 | Not started | - | - |
 | 14 | Not started | - | - |
 | 15 | Not started | - | - |
