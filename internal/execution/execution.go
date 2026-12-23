@@ -77,6 +77,8 @@ func run(req Request, operation func(context.Context) error) (Result, error) {
 	}
 	parent := req.Context
 	if parent == nil {
+		// Deliberate root: CLI callers that need cancellation or a deadline must
+		// pass Request.Context. Timeout still bounds the run.
 		parent = context.Background()
 	}
 	ctx, cancel := context.WithTimeout(parent, req.Timeout)

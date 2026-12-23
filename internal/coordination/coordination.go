@@ -3,6 +3,7 @@ package coordination
 import (
 	"errors"
 	"fmt"
+	"github.com/eeyung1/multi-agent-orchestrator/internal/fsutil"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/locking"
 	"os"
 	"path/filepath"
@@ -121,28 +122,7 @@ func withLock(primary string, fn func() error) error {
 }
 
 func atomicWrite(path, content string) error {
-	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	defer os.Remove(tmp)
-	if err := f.Chmod(0o644); err != nil {
-		f.Close()
-		return err
-	}
-	if _, err := f.WriteString(content); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return fsutil.AtomicWrite(path, []byte(content), 0o600)
 }
 
 func ReleaseClaim(primary, sessionID, token string) error {

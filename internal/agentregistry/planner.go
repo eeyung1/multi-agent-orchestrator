@@ -106,7 +106,7 @@ func bound(data *state.AgentRegistryState, c agentprotocol.PlannerCorrelation) (
 	if !ok || !b.Active || b.BindingID != c.BindingID {
 		return state.PlannerBinding{}, ErrPlanner
 	}
-	session, err := verify(data, Ref{b.AgentID, b.SessionID, b.Generation}, false)
+	session, err := verify(data, Ref{AgentID: b.AgentID, SessionID: b.SessionID, Generation: b.Generation}, false)
 	if err != nil || session.AssignedRole != agentprotocol.RolePlanner || !supports(session.Identity, agentprotocol.RolePlanner) || !planningCap(session.Identity) {
 		return state.PlannerBinding{}, ErrPlanner
 	}
@@ -153,7 +153,7 @@ func (r *Registry) AcceptPlannerResponse(ref Ref, response agentprotocol.Plannin
 		if e != nil {
 			return false, e
 		}
-		if (Ref{b.AgentID, b.SessionID, b.Generation}) != ref || b.RequestStatus != "PENDING" || b.RequestID != c.RequestID {
+		if (Ref{AgentID: b.AgentID, SessionID: b.SessionID, Generation: b.Generation}) != ref || b.RequestStatus != "PENDING" || b.RequestID != c.RequestID {
 			return false, ErrPlanner
 		}
 		session := data.Sessions[b.SessionID]
@@ -184,7 +184,7 @@ func (r *Registry) CheckPlanner(ref Ref, c agentprotocol.PlannerCorrelation, com
 		if e != nil {
 			return false, e
 		}
-		if (Ref{b.AgentID, b.SessionID, b.Generation}) != ref {
+		if (Ref{AgentID: b.AgentID, SessionID: b.SessionID, Generation: b.Generation}) != ref {
 			return false, ErrPlanner
 		}
 		if b.RequestID != c.RequestID || complete && b.RequestStatus != "COMPLETE" && b.RequestStatus != "CLARIFICATION" || !complete && b.RequestStatus != "PENDING" {
@@ -214,7 +214,7 @@ func (r *Registry) StopPlanner(run, binding, reason string) error {
 			b.RequestStatus = "FAILED"
 		}
 		data.Planners[run] = b
-		session, e := verify(data, Ref{b.AgentID, b.SessionID, b.Generation}, false)
+		session, e := verify(data, Ref{AgentID: b.AgentID, SessionID: b.SessionID, Generation: b.Generation}, false)
 		if e == nil {
 			if session.Status == Busy {
 				session.Status = Ready
@@ -238,7 +238,7 @@ func invalidatePlanners(data *state.AgentRegistryState) bool {
 		if !b.Active {
 			continue
 		}
-		session, e := verify(data, Ref{b.AgentID, b.SessionID, b.Generation}, false)
+		session, e := verify(data, Ref{AgentID: b.AgentID, SessionID: b.SessionID, Generation: b.Generation}, false)
 		if e != nil || (session.Status != Ready && session.Status != Busy) || session.AssignedRole != agentprotocol.RolePlanner || !planningCap(session.Identity) || !supports(session.Identity, agentprotocol.RolePlanner) {
 			b.Active = false
 			b.Reason = "session_no_longer_eligible"
