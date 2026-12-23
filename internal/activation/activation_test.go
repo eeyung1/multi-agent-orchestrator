@@ -77,7 +77,6 @@ func TestActivateRefusesExistingBootstrapLock(t *testing.T) {
 	}
 }
 
-
 func initGit(t *testing.T, root string) {
 	t.Helper()
 	cmd := exec.Command("git", "init", "-b", "main")
@@ -91,9 +90,13 @@ func TestActivateRefusesLegacyOperationalStateWithoutStructuredMigration(t *test
 	root := t.TempDir()
 	initGit(t, root)
 	coord := filepath.Join(root, coordinationDir)
-	if err := os.MkdirAll(coord, 0o755); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(coord, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	legacy := "# Agent Meeting\n\n| legacy-session | coding-agent | WORKING | now | feature | branch | token |\n"
-	if err := os.WriteFile(filepath.Join(coord, "agentmeeting.md"), []byte(legacy), 0o644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(coord, "agentmeeting.md"), []byte(legacy), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := Activate(root, "Codex", "backend"); err == nil {
 		t.Fatal("expected activation to fail closed on unmigrated operational state")
 	}

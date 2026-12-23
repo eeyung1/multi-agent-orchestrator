@@ -135,6 +135,30 @@ through existing authoritative APIs and the owning host. To select/replace a
 Planner or authorize Worker roles, use the existing exact-session human prompts;
 this CLI does not pretend to attach a Planner to a different process's transport.
 
+## Handoff reconciliation
+
+`status --handoff` is an opt-in, read-only reconciliation report for prompt-driven
+projects. It preserves the existing status contract and adds a separate
+`orchestrator-handoff/v1` view (`--json` for structured output):
+
+- **Sources** are reported separately as `PRESENT`, `EMPTY`, `ABSENT` or
+  `UNREADABLE`: Go structured state, the operational ledger, the planner
+  `## Feature Backlog` table and local Git evidence.
+- **Planner backlog rows** are parsed with or without outer pipes and with escaped
+  cells, and are matched to structured tasks by task ID.
+- **Operational sessions** come from the active-agent table; claim material is
+  never published. **Live claims** come from Go authority.
+- **Git evidence** is local branch ancestry only: present, head, base and whether
+  the branch is merged into the base. It is not remote publication or CI status.
+- **Review items** flag working sessions without a claim, held claims without an
+  assignment, handoffs without validation, and done rows without verified
+  integration. They are observations, never repairs.
+
+The command takes bounded reads, performs no writes, acquires no ownership and
+does not migrate or repair state. A malformed backlog row becomes an explicit
+diagnostic rather than a fatal error; malformed authority or operational rows
+still fail closed.
+
 ## JSON and watch
 
 JSON has explicit `version: orchestrator-operations/v1`, state schema/protocol,
