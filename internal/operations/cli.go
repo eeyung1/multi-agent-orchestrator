@@ -20,7 +20,7 @@ import (
 
 func IsCommand(command string) bool {
 	switch command {
-	case "status", "inspect-agent", "inspect-task", "candidates", "recover-task", "disconnect-agent", "operations-help":
+	case "status", "metrics", "inspect-agent", "inspect-task", "candidates", "recover-task", "disconnect-agent", "operations-help":
 		return true
 	}
 	return false
@@ -50,7 +50,7 @@ func RunWithOptions(ctx context.Context, args []string, out io.Writer, opt Optio
 	}
 	command := args[0]
 	if command == "operations-help" {
-		_, err := fmt.Fprintln(out, "Operations: status [--json] [--watch --interval 2s --updates N] [--handoff], inspect-agent --agent ID [--session ID], inspect-task --objective ID --task ID, candidates --role PLANNER|WORKER, recover-task, disconnect-agent. Use --workspace PATH. Recovery/disconnect require --yes --actor HUMAN --reason TEXT and exact generation/session identity; recovery also requires --writers-stopped. See docs/operations.md.")
+		_, err := fmt.Fprintln(out, "Operations: status [--json] [--watch --interval 2s --updates N] [--handoff], metrics [--json], inspect-agent --agent ID [--session ID], inspect-task --objective ID --task ID, candidates --role PLANNER|WORKER, recover-task, disconnect-agent. Use --workspace PATH. Recovery/disconnect require --yes --actor HUMAN --reason TEXT and exact generation/session identity; recovery also requires --writers-stopped. See docs/operations.md.")
 		return err
 	}
 	f := flag.NewFlagSet(command, flag.ContinueOnError)
@@ -142,6 +142,12 @@ func RunWithOptions(ctx context.Context, args []string, out io.Writer, opt Optio
 			return WriteJSON(out, v)
 		}
 		return WriteHuman(out, v)
+	case "metrics":
+		m := projectMetrics(v)
+		if *jsonMode {
+			return WriteJSON(out, m)
+		}
+		return WriteHumanMetrics(out, m)
 	case "inspect-agent":
 		if *agent == "" {
 			return errors.New("inspect-agent requires --agent")

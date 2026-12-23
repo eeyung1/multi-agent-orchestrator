@@ -216,6 +216,23 @@ It is a facade over the existing operations package: no writes, no ownership,
 no new authority. `--workspace` and `--purpose` are required, unknown or
 non-read-only tools are denied, and stdio messages are bounded.
 
+## Metrics projection
+
+`metrics [--json]` is a read-only, versioned (`orchestrator-metrics/v1`)
+projection over authority that already exists:
+
+- Per objective: task count, attempts, maximum assignment generation, tasks by
+  status, validation and review states, collected results with their recorded
+  span.
+- System: audit event count, recorded span, events by operation, and the
+  existing assignment/blocked/completed counts.
+- Coverage is explicit. Stage timestamps are `PARTIAL` (only audit and result
+  times exist), token usage and cost are `UNAVAILABLE` and serialize as `null` -
+  they are never inferred from wall time.
+
+It records nothing and writes nothing. Provider usage capture and any schema
+change for persistent metrics are separate work.
+
 ## JSON and watch
 
 JSON has explicit `version: orchestrator-operations/v1`, state schema/protocol,
