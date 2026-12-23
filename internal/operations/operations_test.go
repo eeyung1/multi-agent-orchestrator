@@ -457,8 +457,8 @@ func TestWorkerTerminalUsageIsRecordedVerbatim(t *testing.T) {
 	_, as := f.acquire(t, ref)
 	f.accept(t, as[0])
 	d := as[0].WorkerDispatch
-	in, out := int64(120), int64(30)
-	err := scheduler.WorkerEvent(f.root, state.AgentRef{AgentID: d.AgentID, SessionID: d.SessionID, Generation: d.Incarnation}, agentprotocol.Envelope{ProtocolVersion: agentprotocol.Version4, AgentID: d.AgentID, SessionID: d.SessionID, Type: agentprotocol.WorkerResult, Work: &agentprotocol.WorkerMessage{Correlation: d.Correlation, Detail: "writers stopped"}, Usage: &agentprotocol.Usage{InputTokens: &in, OutputTokens: &out, Source: "worker-envelope"}})
+	in, out, zero := int64(120), int64(30), int64(0)
+	err := scheduler.WorkerEvent(f.root, state.AgentRef{AgentID: d.AgentID, SessionID: d.SessionID, Generation: d.Incarnation}, agentprotocol.Envelope{ProtocolVersion: agentprotocol.Version4, AgentID: d.AgentID, SessionID: d.SessionID, Type: agentprotocol.WorkerResult, Work: &agentprotocol.WorkerMessage{Correlation: d.Correlation, Detail: "writers stopped"}, Usage: &agentprotocol.Usage{InputTokens: &in, OutputTokens: &out, CachedTokens: &zero, Source: "worker-envelope"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -467,8 +467,14 @@ func TestWorkerTerminalUsageIsRecordedVerbatim(t *testing.T) {
 		t.Fatal(err)
 	}
 	u := s.Tasks["objective::task-0"].WorkerDispatch.Usage
-	if u == nil || *u.InputTokens != 120 || *u.OutputTokens != 30 || u.Source != "worker-envelope" || u.CachedTokens != nil {
+	if u == nil || *u.InputTokens != 120 || *u.OutputTokens != 30 || u.Source != "worker-envelope" {
 		t.Fatalf("recorded usage: %+v", u)
+	}
+	if u.CachedTokens == nil || *u.CachedTokens != 0 {
+		t.Fatalf("a reported zero was lost: %+v", u.CachedTokens)
+	}
+	if u.ReasoningTokens != nil {
+		t.Fatalf("an unreported metric was invented: %+v", u.ReasoningTokens)
 	}
 }
 

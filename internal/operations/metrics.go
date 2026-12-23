@@ -172,10 +172,12 @@ func projectMetrics(snap Snapshot) Metrics {
 		StateRevision: snap.Revision, Objectives: []ObjectiveMetrics{},
 		Coverage: Coverage{StageTimestamps: Partial, TokenUsage: Unavailable, Cost: Unavailable},
 		Limitations: []string{
-			"Worker stage timestamps (dispatch, claim, worktree, execution, validation, review) are not persisted; only audit events and result recording times exist.",
-			"Audit events carry no objective ID, so per-objective stage timing cannot be attributed.",
-			"Provider token usage and cost are recorded only when an agent reports them; unreported values are null and are never inferred from wall time.",
-			"Elapsed time between recorded events includes queue waits and explicit pauses.",
+			"Stage timestamps cover the enrolled dispatch chain and Go validation; provider-side execution and explicit pause boundaries are not separately recorded.",
+			"Audit events carry no objective ID, so per-objective attribution relies on task and result records.",
+			"Provider worker CLIs emit text without usage fields; token usage is known only when an attached agent reports it. Unreported values are null, never inferred from wall time.",
+			"Safety/authority denials and human interventions are not persisted, so they are not counted.",
+			"Execution intervals are elapsed time and include explicit pauses; Go-measured process time is reported separately only where Go ran the process.",
+			"Retry counts use authoritative attempt counters, not audit events, so replaying a handoff cannot double count.",
 		},
 	}
 	byObjective := map[string]*ObjectiveMetrics{}

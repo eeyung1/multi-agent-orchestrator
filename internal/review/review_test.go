@@ -70,9 +70,9 @@ func TestCollectPersistsReportedUsage(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	in, out := int64(120), int64(30)
+	in, out, zero := int64(120), int64(30), int64(0)
 	rec, e := Collect(ResultInput{Workspace: d, ObjectiveID: "obj", TaskID: "a", SessionID: a.SessionID, Token: a.Token, Branch: a.Branch, Worktree: a.Worktree, AssignmentGeneration: a.AssignmentGeneration, Validation: "pass",
-		Usage: &agentprotocol.Usage{InputTokens: &in, OutputTokens: &out, Source: "test-envelope", Cost: &agentprotocol.Cost{Amount: 0.5, Currency: "USD", Basis: "test price", AsOf: "2026-12-23"}}})
+		Usage: &agentprotocol.Usage{InputTokens: &in, OutputTokens: &out, CachedTokens: &zero, Source: "test-envelope", Cost: &agentprotocol.Cost{Amount: 0.5, Currency: "USD", Basis: "test price", AsOf: "2026-12-23"}}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -83,8 +83,8 @@ func TestCollectPersistsReportedUsage(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if len(pkg.Results) != 1 || pkg.Results[0].Usage == nil || *pkg.Results[0].Usage.OutputTokens != 30 || pkg.Results[0].Usage.CachedTokens != nil {
-		t.Fatalf("usage not read back exactly: %+v", pkg.Results)
+	if len(pkg.Results) != 1 || pkg.Results[0].Usage == nil || *pkg.Results[0].Usage.OutputTokens != 30 || pkg.Results[0].Usage.CachedTokens == nil || *pkg.Results[0].Usage.CachedTokens != 0 || pkg.Results[0].Usage.ReasoningTokens != nil {
+		t.Fatalf("usage not read back exactly (zero must survive, unknown must stay nil): %+v", pkg.Results)
 	}
 }
 

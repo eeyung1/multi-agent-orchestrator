@@ -3,6 +3,7 @@ package operations
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -135,6 +136,64 @@ func TestMetricsReliabilityQualityAndThroughput(t *testing.T) {
 	}
 	if o.Throughput.AcceptedTasks != 2 || o.Throughput.SpanHours != 1 || o.Throughput.TasksPerHour == nil || *o.Throughput.TasksPerHour != 2 {
 		t.Fatalf("throughput: %+v", o.Throughput)
+	}
+}
+
+func TestMetricsDistinguishZeroFromUnknown(t *testing.T) {
+	zero := int64(0)
+	m := projectMetrics(Snapshot{
+		ObservedAt: time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC),
+		Objectives: []Objective{{ID: "o"}},
+		Tasks: []Task{
+			// A prompt/managed-style task with no report: unknown, not zero.
+			{Assignment: Assignment{ObjectiveID: "o", TaskID: "unknown"}, Result: &Result{RecordedAt: "2026-12-23T10:05:00Z"}},
+			// An attached report that explicitly said zero.
+			{Assignment: Assignment{ObjectiveID: "o", TaskID: "reported"}, Result: &Result{RecordedAt: "2026-12-23T10:00:00Z", Usage: &agentprotocol.Usage{InputTokens: &zero, OutputTokens: &zero, Source: "attached-envelope"}}},
+		},
+	})
+	o := m.Objectives[0]
+	if o.Usage == nil || o.Usage.InputTokens == nil || *o.Usage.InputTokens != 0 || o.Usage.OutputTokens == nil || *o.Usage.OutputTokens != 0 {
+		t.Fatalf("a reported zero must survive as zero: %+v", o.Usage)
+	}
+	if m.Coverage.TokenUsage != Partial {
+		t.Fatalf("one of two results reported usage, so coverage is PARTIAL: %+v", m.Coverage)
+	}
+}
+
+func TestMetricsReplayIsStable(t *testing.T) {
+	snap := Snapshot{
+		ObservedAt: time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC),
+		Objectives: []Objective{{ID: "o", Status: "APPROVED", ReviewStatus: "APPROVED", ReviewDecidedAt: "2026-12-23T12:00:00Z"}},
+		Tasks: []Task{
+			{Assignment: Assignment{ObjectiveID: "o", TaskID: "t1"}, Attempt: 2, Status: "COMPLETE", History: []History{{Assignment: Assignment{ObjectiveID: "o", TaskID: "t1"}}},
+				Result: &Result{RecordedAt: "2026-12-23T10:00:00Z"}, Timing: StageTiming{ReservedAt: "2026-12-23T09:00:00Z", SentAt: "2026-12-23T09:01:00Z", AcceptedAt: "2026-12-23T09:02:00Z", ReportedAt: "2026-12-23T09:30:00Z", ValidatedAt: "2026-12-23T09:31:00Z", FinishedAt: "2026-12-23T09:32:00Z"}},
+		},
+		Audit: []Audit{{Actor: "ORCHESTRATOR", Operation: "collect-result", Revision: 3, At: "2026-12-23T09:32:00Z"}},
+	}
+	first := projectMetrics(snap)
+	second := projectMetrics(snap)
+	if !reflect.DeepEqual(first, second) {
+		t.Fatalf("replaying the same handoff changed totals:\n%+v\n%+v", first, second)
+	}
+}
+
+func TestMetricsReportPausedElapsedSeparatelyFromMeasuredWork(t *testing.T) {
+	m := projectMetrics(Snapshot{
+		ObservedAt: time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC),
+		Objectives: []Objective{{ID: "o"}},
+		Tasks: []Task{{Assignment: Assignment{ObjectiveID: "o", TaskID: "t"}, ValidationMeasuredMS: 4000,
+			// Two hours elapsed (a pause dominates); Go measured four seconds.
+			Timing: StageTiming{AcceptedAt: "2026-12-23T10:00:00Z", ReportedAt: "2026-12-23T12:00:00Z", ValidatedAt: "2026-12-23T12:00:04Z", FinishedAt: "2026-12-23T12:00:05Z"}}},
+	})
+	o := m.Objectives[0]
+	if o.Latency.Execution.Samples != 1 || *o.Latency.Execution.MedianSeconds != 7200 {
+		t.Fatalf("elapsed execution: %+v", o.Latency.Execution)
+	}
+	if o.Latency.ValidationMeasured.Samples != 1 || *o.Latency.ValidationMeasured.MedianSeconds != 4 {
+		t.Fatalf("measured work: %+v", o.Latency.ValidationMeasured)
+	}
+	if o.Latency.Validation.Samples != 1 || *o.Latency.Validation.MedianSeconds != 4 {
+		t.Fatalf("validation interval: %+v", o.Latency.Validation)
 	}
 }
 
