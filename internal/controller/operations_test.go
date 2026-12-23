@@ -25,6 +25,7 @@ import (
 // hold three distinct accepted assignments. Heartbeat acknowledgments and result
 // channels establish every ordering; no sleep establishes concurrency or progress.
 func TestOperationsCLIParallelAcceptance(t *testing.T) {
+	slowIntegration(t)
 	f := enrolledFixture(t, 3)
 	workers := append([]*agentattachment.Client{}, f.clients...)
 	_, proof, err := f.server.Invite(agentattachment.InviteRequest{AgentID: "operator-planner", Roles: []agentprotocol.Role{agentprotocol.RolePlanner}, Capabilities: []agentprotocol.Capability{"planning"}, TTL: time.Minute}, true)

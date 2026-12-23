@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/eeyung1/multi-agent-orchestrator/internal/fsutil"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/locking"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/strictjson"
 )
@@ -158,7 +159,7 @@ func Open(primary, repositoryID string) (*Store, error) {
 		return nil, errors.New("repository identity is required")
 	}
 	dir := filepath.Join(primary, "multi-agent-orchestrator")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
 	s := &Store{primary: primary, repositoryID: repositoryID, dir: dir, path: filepath.Join(dir, stateFile)}
@@ -296,38 +297,9 @@ func (s *Store) write(snap Snapshot) error {
 		return err
 	}
 	data = append(data, '\n')
-	f, err := os.CreateTemp(s.dir, "state.json.tmp-*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	defer os.Remove(tmp)
-	if err := f.Chmod(0o600); err != nil {
-		f.Close()
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, s.path); err != nil {
-		return err
-	}
 	// A post-rename failure means publication may have occurred. Surface it;
 	// callers must reread instead of assuming that a reported error rolled back.
-	dir, err := os.Open(s.dir)
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	return dir.Sync()
+	return fsutil.AtomicWrite(s.path, data, 0o600)
 }
 
 func (s *Store) migrateLegacy(repositoryID string) error {

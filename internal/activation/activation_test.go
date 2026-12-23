@@ -1,11 +1,14 @@
 package activation
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/eeyung1/multi-agent-orchestrator/internal/locking"
 )
 
 func TestActivateBootstrapsAndRegisters(t *testing.T) {
@@ -77,7 +80,6 @@ func TestActivateRefusesExistingBootstrapLock(t *testing.T) {
 	}
 }
 
-
 func initGit(t *testing.T, root string) {
 	t.Helper()
 	cmd := exec.Command("git", "init", "-b", "main")
@@ -91,10 +93,45 @@ func TestActivateRefusesLegacyOperationalStateWithoutStructuredMigration(t *test
 	root := t.TempDir()
 	initGit(t, root)
 	coord := filepath.Join(root, coordinationDir)
-	if err := os.MkdirAll(coord, 0o755); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(coord, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	legacy := "# Agent Meeting\n\n| legacy-session | coding-agent | WORKING | now | feature | branch | token |\n"
-	if err := os.WriteFile(filepath.Join(coord, "agentmeeting.md"), []byte(legacy), 0o644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(coord, "agentmeeting.md"), []byte(legacy), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := Activate(root, "Codex", "backend"); err == nil {
 		t.Fatal("expected activation to fail closed on unmigrated operational state")
+	}
+}
+
+func TestActivationPendingPublicationIsRetryable(t *testing.T) {
+	root := t.TempDir()
+	initGit(t, root)
+	release, err := locking.Acquire(filepath.Join(root, lockDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := Activate(root, "Codex", "backend")
+	if !errors.Is(err, ErrPublicationPending) || result.SessionID == "" || result.State != "ACTIVE_PENDING_PUBLICATION" {
+		t.Fatalf("expected pending publication, got %+v %v", result, err)
+	}
+	release()
+	if err := PublishSession(root, result.SessionID, "backend"); err != nil {
+		t.Fatal(err)
+	}
+	meeting, err := os.ReadFile(filepath.Join(root, coordinationDir, "agentmeeting.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(meeting), result.SessionID) != 1 {
+		t.Fatalf("publication retry: %s", meeting)
+	}
+	if err := PublishSession(root, result.SessionID, "backend"); err != nil {
+		t.Fatal(err)
+	}
+	meeting, _ = os.ReadFile(filepath.Join(root, coordinationDir, "agentmeeting.md"))
+	if strings.Count(string(meeting), result.SessionID) != 1 {
+		t.Fatal("duplicate session row on idempotent retry")
 	}
 }
