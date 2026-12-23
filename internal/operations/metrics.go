@@ -40,19 +40,47 @@ type Metrics struct {
 // ObjectiveMetrics aggregates one objective. Usage and Cost stay null when no
 // result reported them; a reported zero is kept distinct from unknown.
 type ObjectiveMetrics struct {
-	ObjectiveID       string         `json:"objective_id"`
-	Status            string         `json:"authoritative_status"`
-	ReviewStatus      string         `json:"review_status"`
-	Tasks             int            `json:"tasks"`
-	Attempts          uint64         `json:"attempts_total"`
-	MaxGeneration     uint64         `json:"max_assignment_generation"`
-	TasksByStatus     map[string]int `json:"tasks_by_status"`
-	ValidationByState map[string]int `json:"validation_by_status"`
-	ReviewByState     map[string]int `json:"review_by_status"`
-	Results           ResultMetrics  `json:"results"`
-	Latency           LatencyMetrics `json:"latency"`
-	Usage             *UsageMetrics  `json:"usage"`
-	Cost              *CostMetrics   `json:"cost"`
+	ObjectiveID       string             `json:"objective_id"`
+	Status            string             `json:"authoritative_status"`
+	ReviewStatus      string             `json:"review_status"`
+	Tasks             int                `json:"tasks"`
+	Attempts          uint64             `json:"attempts_total"`
+	MaxGeneration     uint64             `json:"max_assignment_generation"`
+	TasksByStatus     map[string]int     `json:"tasks_by_status"`
+	ValidationByState map[string]int     `json:"validation_by_status"`
+	ReviewByState     map[string]int     `json:"review_by_status"`
+	Results           ResultMetrics      `json:"results"`
+	Reliability       ReliabilityMetrics `json:"reliability"`
+	Quality           QualityMetrics     `json:"quality"`
+	Throughput        ThroughputMetrics  `json:"throughput"`
+	Latency           LatencyMetrics     `json:"latency"`
+	Usage             *UsageMetrics      `json:"usage"`
+	Cost              *CostMetrics       `json:"cost"`
+}
+
+// ReliabilityMetrics counts recorded retries and ownership churn. A zero is a
+// count, not an unknown value.
+type ReliabilityMetrics struct {
+	Retries          uint64 `json:"retries"`
+	Reassignments    int    `json:"reassignments"`
+	FailedDispatches int    `json:"failed_dispatches"`
+	BlockedTasks     int    `json:"blocked_tasks"`
+}
+
+// QualityMetrics keeps completion separate from independent review. The rate is
+// nil until at least one task was accepted.
+type QualityMetrics struct {
+	Accepted          int      `json:"accepted_tasks"`
+	FirstPassAccepted int      `json:"first_pass_accepted"`
+	FirstPassRate     *float64 `json:"first_pass_rate"`
+	ReviewOutcome     string   `json:"review_outcome"`
+}
+
+// ThroughputMetrics divides accepted tasks by the recorded result span only.
+type ThroughputMetrics struct {
+	AcceptedTasks int      `json:"accepted_tasks"`
+	SpanHours     float64  `json:"recorded_span_hours"`
+	TasksPerHour  *float64 `json:"tasks_per_hour"`
 }
 
 // StageLatency summarizes only intervals whose endpoints were both recorded.
@@ -192,6 +220,7 @@ func projectMetrics(snap Snapshot) Metrics {
 	for _, o := range snap.Objectives {
 		entry := get(o.ID)
 		entry.Status, entry.ReviewStatus = o.Status, o.ReviewStatus
+		entry.Quality.ReviewOutcome = o.ReviewStatus
 		if o.ReviewDecidedAt != "" {
 			reviewDecided[o.ID] = o.ReviewDecidedAt
 		}
@@ -206,6 +235,22 @@ func projectMetrics(snap Snapshot) Metrics {
 		entry.TasksByStatus[task.Status]++
 		entry.ValidationByState[orUnknown(task.ValidationStatus)]++
 		entry.ReviewByState[orUnknown(task.ReviewStatus)]++
+		if task.Attempt > 1 {
+			entry.Reliability.Retries += task.Attempt - 1
+		}
+		entry.Reliability.Reassignments += len(task.History)
+		if task.DispatchPhase == "FAILED" {
+			entry.Reliability.FailedDispatches++
+		}
+		if task.Status == "BLOCKED" {
+			entry.Reliability.BlockedTasks++
+		}
+		if task.Status == "COMPLETE" {
+			entry.Quality.Accepted++
+			if task.Attempt == 1 {
+				entry.Quality.FirstPassAccepted++
+			}
+		}
 		addLatency(entry.ObjectiveID, "queue_wait", task.Timing.ReservedAt, task.Timing.SentAt)
 		addLatency(entry.ObjectiveID, "setup", task.Timing.ReservedAt, task.Timing.PreparedAt)
 		addLatency(entry.ObjectiveID, "dispatch", task.Timing.PreparedAt, task.Timing.SentAt)
@@ -256,6 +301,21 @@ func projectMetrics(snap Snapshot) Metrics {
 			Collection:         stageLatency(latency[id]["collection"]),
 			ReviewWait:         stageLatency(latency[id]["review_wait"]),
 			ValidationMeasured: stageLatency(latency[id]["validation_measured"]),
+		}
+		if q := &entry.Quality; q.Accepted > 0 {
+			rate := rounded(float64(q.FirstPassAccepted) / float64(q.Accepted))
+			q.FirstPassRate = &rate
+		}
+		entry.Throughput.AcceptedTasks = entry.Quality.Accepted
+		if entry.Results.FirstRecordedUTC != "" && entry.Results.LastRecordedUTC != "" {
+			first, err1 := time.Parse(time.RFC3339, entry.Results.FirstRecordedUTC)
+			last, err2 := time.Parse(time.RFC3339, entry.Results.LastRecordedUTC)
+			if err1 == nil && err2 == nil && last.After(first) {
+				hours := last.Sub(first).Hours()
+				entry.Throughput.SpanHours = rounded(hours)
+				rate := rounded(float64(entry.Quality.Accepted) / hours)
+				entry.Throughput.TasksPerHour = &rate
+			}
 		}
 	}
 	m.Coverage.TokenUsage = coverageCount(withTokens, collected)
@@ -407,6 +467,8 @@ func stageLatency(samples []float64) StageLatency {
 	return StageLatency{MedianSeconds: round(median), MaxSeconds: round(samples[len(samples)-1]), Samples: len(samples)}
 }
 
+func rounded(v float64) float64 { return math.Round(v*1000) / 1000 }
+
 // tokenCell keeps an unreported metric visibly unknown instead of printing 0.
 func tokenCell(v *int64) string {
 	if v == nil {
@@ -434,13 +496,20 @@ func WriteHumanMetrics(out io.Writer, m Metrics) error {
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	fmt.Fprintf(w, "METRICS (read-only)\nWorkspace: %q  Revision: %d  Observed: %s\nCoverage: stage_timestamps=%s token_usage=%s cost=%s\n",
 		m.Workspace, m.StateRevision, m.ObservedAt.Format(time.RFC3339), m.Coverage.StageTimestamps, m.Coverage.TokenUsage, m.Coverage.Cost)
-	fmt.Fprintln(w, "\nOBJECTIVE\tSTATUS\tREVIEW\tTASKS\tATTEMPTS\tMAX GEN\tRESULTS\tEVIDENCE\tIN TOK\tOUT TOK\tCOST")
+	fmt.Fprintln(w, "\nOBJECTIVE\tSTATUS\tREVIEW\tTASKS\tATTEMPTS\tMAX GEN\tRESULTS\tEVIDENCE\tIN TOK\tOUT TOK\tCOST\t1ST PASS\tTASKS/H")
 	for _, o := range m.Objectives {
 		var in, out *int64
 		if o.Usage != nil {
 			in, out = o.Usage.InputTokens, o.Usage.OutputTokens
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%s\t%s\t%s\n", o.ObjectiveID, o.Status, o.ReviewStatus, o.Tasks, o.Attempts, o.MaxGeneration, o.Results.Collected, o.Results.EvidencePresent, tokenCell(in), tokenCell(out), costCell(o.Cost))
+		firstPass, perHour := "-", "-"
+		if o.Quality.FirstPassRate != nil {
+			firstPass = fmt.Sprintf("%d/%d %.2f", o.Quality.FirstPassAccepted, o.Quality.Accepted, *o.Quality.FirstPassRate)
+		}
+		if o.Throughput.TasksPerHour != nil {
+			perHour = fmt.Sprintf("%.2f", *o.Throughput.TasksPerHour)
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%s\t%s\t%s\t%s\t%s\n", o.ObjectiveID, o.Status, o.ReviewStatus, o.Tasks, o.Attempts, o.MaxGeneration, o.Results.Collected, o.Results.EvidencePresent, tokenCell(in), tokenCell(out), costCell(o.Cost), firstPass, perHour)
 	}
 	fmt.Fprintf(w, "\nAudit events: %d  first=%s  last=%s\n", m.System.AuditEvents, m.System.FirstEventUTC, m.System.LastEventUTC)
 	fmt.Fprintln(w, "LIMITATIONS")

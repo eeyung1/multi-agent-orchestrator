@@ -227,6 +227,10 @@ projection over authority that already exists:
   stage latency (queue wait, worktree setup, dispatch, execution, validation,
   collection, review wait) as median and tail over recorded intervals only,
   with Go-measured validator time reported separately.
+- Reliability, quality and throughput: retries, reassignments, failed
+  dispatches and blocked tasks; accepted versus first-pass tasks with the review
+  outcome; accepted tasks per recorded hour (absent until a positive span
+  exists).
 - System: audit event count, recorded span, events by operation, and the
   existing assignment/blocked/completed counts.
 - Coverage is explicit. Stage timestamps are `PARTIAL` (durable transition stamps

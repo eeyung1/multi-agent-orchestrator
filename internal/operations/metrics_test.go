@@ -102,6 +102,42 @@ func TestMetricsLatencyUsesOnlyRecordedIntervals(t *testing.T) {
 	check("review", o.Latency.ReviewWait, 300, 300, 1)
 }
 
+func TestMetricsReliabilityQualityAndThroughput(t *testing.T) {
+	f := setup(t)
+	err := f.store.Update("test", "seed-history", func(s *state.Snapshot) error {
+		s.Objectives["o"] = state.Objective{ID: "o", Status: "ACTIVE"}
+		s.Reviews["o"] = state.Review{ObjectiveID: "o", Status: "APPROVED", DecidedUTC: "2026-12-23T12:00:00Z"}
+		s.Tasks["o::t1"] = state.Task{ID: "t1", ObjectiveID: "o", Status: "COMPLETE", Attempt: 1, AssignmentGeneration: 1, SessionID: "s1", ResultID: "o::t1::1"}
+		s.Tasks["o::t2"] = state.Task{ID: "t2", ObjectiveID: "o", Status: "COMPLETE", Attempt: 2, AssignmentGeneration: 2, SessionID: "s2", ResultID: "o::t2::2",
+			AssignmentHistory: []state.AssignmentHistory{{Attempt: 1, AssignmentGeneration: 1, SessionID: "s2"}}}
+		s.Tasks["o::t3"] = state.Task{ID: "t3", ObjectiveID: "o", Status: "BLOCKED", Attempt: 3, AssignmentGeneration: 3, Blocker: "waiting"}
+		s.Results["o::t1::1"] = state.ResultRecord{ID: "o::t1::1", ObjectiveID: "o", TaskID: "t1", SessionID: "s1", AssignmentGeneration: 1, Branch: "b1", HeadSHA: "h1", Validation: "pass", RecordedUTC: "2026-12-23T10:00:00Z"}
+		s.Results["o::t2::2"] = state.ResultRecord{ID: "o::t2::2", ObjectiveID: "o", TaskID: "t2", SessionID: "s2", AssignmentGeneration: 2, Branch: "b2", HeadSHA: "h2", Validation: "pass", RecordedUTC: "2026-12-23T11:00:00Z"}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := Open(f.root, fixedOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := r.Metrics(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := m.Objectives[0]
+	if o.Reliability.Retries != 3 || o.Reliability.Reassignments != 1 || o.Reliability.BlockedTasks != 1 || o.Reliability.FailedDispatches != 0 {
+		t.Fatalf("reliability: %+v", o.Reliability)
+	}
+	if o.Quality.Accepted != 2 || o.Quality.FirstPassAccepted != 1 || o.Quality.FirstPassRate == nil || *o.Quality.FirstPassRate != 0.5 || o.Quality.ReviewOutcome != "APPROVED" {
+		t.Fatalf("quality: %+v", o.Quality)
+	}
+	if o.Throughput.AcceptedTasks != 2 || o.Throughput.SpanHours != 1 || o.Throughput.TasksPerHour == nil || *o.Throughput.TasksPerHour != 2 {
+		t.Fatalf("throughput: %+v", o.Throughput)
+	}
+}
+
 func TestMetricsAggregatesAssignment(t *testing.T) {
 	f := setup(t)
 	ref := f.agent(t, "future-a", "session-a", agentprotocol.RoleWorker)
