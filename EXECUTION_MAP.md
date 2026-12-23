@@ -232,7 +232,7 @@ limitations: <none | ...>
 | 12 | Done | optimization/batch-4 | PR #52: usage capture with provenance, locked v4→v5 migration (interruption/rollback/old-reader tests), stage timestamps + latency/measured/reliability/quality/throughput metrics, advisory p90 lease. Zero-vs-unknown, replay stability, paused elapsed-vs-measured covered. |
 | 13 | Done | optimization/batch-2 | read-only MCP facade cmd/mcp-server + tests |
 | 14 | Done | optimization/batch-2 | -short skips: controller 190s -> 66s, full suite unchanged |
-| 16 | Not started | - | - |
+| 16 | Done | optimization/batch-6 | PR: cached strictjson struct-field lookup (decode median 42.7µs→37.0µs, 153→138 allocs; controller -short 67.5s→64.9s); fuzz 20s clean, full suite unchanged |
 | 14 | Not started | - | - |
 | 15 | Done | optimization/batch-5 | PR: advisory p50/p90 estimates persisted (schema 6), critical-path ETA range + open waits in status, calibration error in metrics; no acceptance change |
 | 13 | Optional | - | - |
