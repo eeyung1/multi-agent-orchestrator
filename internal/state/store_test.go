@@ -116,3 +116,23 @@ func TestPrivateStateModes(t *testing.T) {
 		t.Fatalf("state file mode: %v %v", file.Mode(), err)
 	}
 }
+
+func BenchmarkRead(b *testing.B) {
+	s, err := Open(b.TempDir(), "repo:bench")
+	if err != nil {
+		b.Fatal(err)
+	}
+	if err := s.Update("bench", "seed", func(snap *Snapshot) error {
+		snap.Sessions["x"] = Session{ID: "x"}
+		return nil
+	}); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := s.Read(); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
