@@ -228,7 +228,7 @@ limitations: <none | ...>
 | 18 | Not started | - | - |
 | 21 | Not started | - | - |
 | 20 | Not started | - | - |
-| 7-11 | Not started | - | - |
+| 7-11 | 7 Done, 8 Done, 9 Done, 10 Done (LICENSE pending owner choice), 11 Not started | optimization/execution | PR #49: fuzz+bench; documented context roots; Makefile/lint config; SECURITY/CONTRIBUTING/PR template |
 | 12 | Not started | - | - |
 | 16 | Not started | - | - |
 | 14 | Not started | - | - |

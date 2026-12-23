@@ -27,3 +27,4 @@ htmlcov/
 
 # local build output
 bin/
+coverage.out
