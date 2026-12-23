@@ -147,8 +147,8 @@ func project(workspace, repositoryID string, s *state.Snapshot, ledger coordinat
 		p.OwnershipRetained = t.Status == "ASSIGNED" || t.Status == "BLOCKED"
 		p.Timing = StageTiming{ValidatedAt: t.ValidatedUTC}
 		if d := t.WorkerDispatch; d != nil {
-			p.Timing.ReservedAt, p.Timing.SentAt, p.Timing.AcceptedAt = d.ReservedUTC, d.SentUTC, d.AcceptedUTC
-			p.Timing.ReportedAt, p.Timing.FinishedAt = d.ReportedUTC, d.FinishedUTC
+			p.Timing.ReservedAt, p.Timing.PreparedAt, p.Timing.SentAt = d.ReservedUTC, d.PreparedUTC, d.SentUTC
+			p.Timing.AcceptedAt, p.Timing.ReportedAt, p.Timing.FinishedAt = d.AcceptedUTC, d.ReportedUTC, d.FinishedUTC
 		}
 		if o, ok := ledger.Assignments[key]; ok {
 			p.Claim, p.OperationalStatus = o.Claim, o.State

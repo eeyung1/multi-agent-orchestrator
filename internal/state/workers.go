@@ -21,6 +21,7 @@ type WorkerDispatch struct {
 	// Stage timestamps are an additive, optional record of when each durable
 	// transition happened. Absent means unknown (legacy or untimed), never zero.
 	ReservedUTC string `json:"reserved_utc,omitempty"`
+	PreparedUTC string `json:"prepared_utc,omitempty"`
 	SentUTC     string `json:"sent_utc,omitempty"`
 	AcceptedUTC string `json:"accepted_utc,omitempty"`
 	ReportedUTC string `json:"reported_utc,omitempty"`
@@ -124,6 +125,7 @@ func (s Snapshot) validateWorkerDispatches() error {
 func (d WorkerDispatch) validateTiming(schema int) error {
 	stages := []struct{ name, value string }{
 		{"reserved_utc", d.ReservedUTC},
+		{"prepared_utc", d.PreparedUTC},
 		{"sent_utc", d.SentUTC},
 		{"accepted_utc", d.AcceptedUTC},
 		{"reported_utc", d.ReportedUTC},

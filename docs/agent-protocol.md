@@ -236,7 +236,7 @@ migration. Configured managed dispatch stays compatible; enrolled dispatch is op
   output, cached and reasoning tokens (each optional), a required provenance
   `source`, and an optional cost estimate with amount, currency, pricing basis
   and as-of date. `WorkerDispatch` also records optional stage timestamps
-  (reserved, sent, accepted, reported, finished), `Task` records
+  (reserved, prepared, sent, accepted, reported, finished), `Task` records
   `validated_utc`, and `ResultRecord` records the enrolled `dispatch_id`.
   `Task` also records the Go-measured validator wall time in milliseconds.
 - **Semantics.** A missing field is unknown, never zero; a reported zero is

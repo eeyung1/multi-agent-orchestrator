@@ -204,6 +204,11 @@ func Acquire(req Request) (Result, error) {
 		st.SessionID = started.SessionID
 		st.Branch = started.Branch
 		st.Worktree = started.Worktree
+		if st.WorkerDispatch != nil {
+			d := *st.WorkerDispatch
+			d.PreparedUTC = time.Now().UTC().Format(time.RFC3339)
+			st.WorkerDispatch = &d
+		}
 		s.Tasks[taskKey(req.Plan.ID, selected.ID)] = st
 		return nil
 	}); err != nil {

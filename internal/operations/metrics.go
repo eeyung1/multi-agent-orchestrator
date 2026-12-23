@@ -68,6 +68,8 @@ type StageLatency struct {
 // is not measured CPU/agent work.
 type LatencyMetrics struct {
 	QueueWait          StageLatency `json:"queue_wait"`
+	Setup              StageLatency `json:"worktree_setup"`
+	Dispatch           StageLatency `json:"dispatch"`
 	Execution          StageLatency `json:"execution"`
 	Validation         StageLatency `json:"validation"`
 	Collection         StageLatency `json:"collection"`
@@ -205,6 +207,8 @@ func projectMetrics(snap Snapshot) Metrics {
 		entry.ValidationByState[orUnknown(task.ValidationStatus)]++
 		entry.ReviewByState[orUnknown(task.ReviewStatus)]++
 		addLatency(entry.ObjectiveID, "queue_wait", task.Timing.ReservedAt, task.Timing.SentAt)
+		addLatency(entry.ObjectiveID, "setup", task.Timing.ReservedAt, task.Timing.PreparedAt)
+		addLatency(entry.ObjectiveID, "dispatch", task.Timing.PreparedAt, task.Timing.SentAt)
 		addLatency(entry.ObjectiveID, "execution", task.Timing.AcceptedAt, task.Timing.ReportedAt)
 		addLatency(entry.ObjectiveID, "validation", task.Timing.ReportedAt, task.Timing.ValidatedAt)
 		addLatency(entry.ObjectiveID, "collection", task.Timing.ValidatedAt, task.Timing.FinishedAt)
@@ -245,6 +249,8 @@ func projectMetrics(snap Snapshot) Metrics {
 		}
 		entry.Latency = LatencyMetrics{
 			QueueWait:          stageLatency(latency[id]["queue_wait"]),
+			Setup:              stageLatency(latency[id]["setup"]),
+			Dispatch:           stageLatency(latency[id]["dispatch"]),
 			Execution:          stageLatency(latency[id]["execution"]),
 			Validation:         stageLatency(latency[id]["validation"]),
 			Collection:         stageLatency(latency[id]["collection"]),

@@ -117,6 +117,7 @@ type Result struct {
 // intervals that span a pause are elapsed time, not measured work.
 type StageTiming struct {
 	ReservedAt  string `json:"reserved_at,omitempty"`
+	PreparedAt  string `json:"prepared_at,omitempty"`
 	SentAt      string `json:"sent_at,omitempty"`
 	AcceptedAt  string `json:"accepted_at,omitempty"`
 	ReportedAt  string `json:"reported_at,omitempty"`

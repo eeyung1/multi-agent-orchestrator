@@ -5,10 +5,11 @@ import "testing"
 func TestWorkerStageTimingValidation(t *testing.T) {
 	complete := WorkerDispatch{
 		ReservedUTC: "2026-12-23T10:00:00Z",
-		SentUTC:     "2026-12-23T10:00:01Z",
-		AcceptedUTC: "2026-12-23T10:00:02Z",
-		ReportedUTC: "2026-12-23T10:00:03Z",
-		FinishedUTC: "2026-12-23T10:00:04Z",
+		PreparedUTC: "2026-12-23T10:00:01Z",
+		SentUTC:     "2026-12-23T10:00:02Z",
+		AcceptedUTC: "2026-12-23T10:00:03Z",
+		ReportedUTC: "2026-12-23T10:00:04Z",
+		FinishedUTC: "2026-12-23T10:00:05Z",
 	}
 	if err := complete.validateTiming(5); err != nil {
 		t.Fatal(err)

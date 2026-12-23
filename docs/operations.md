@@ -224,9 +224,9 @@ projection over authority that already exists:
 - Per objective: task count, attempts, maximum assignment generation, tasks by
   status, validation and review states, collected results with their recorded
   span, provider-reported token/cost totals when a result carries them, and
-  stage latency (queue wait, execution, validation, collection, review wait)
-  as median and tail over recorded intervals only, with Go-measured validator
-  time reported separately.
+  stage latency (queue wait, worktree setup, dispatch, execution, validation,
+  collection, review wait) as median and tail over recorded intervals only,
+  with Go-measured validator time reported separately.
 - System: audit event count, recorded span, events by operation, and the
   existing assignment/blocked/completed counts.
 - Coverage is explicit. Stage timestamps are `PARTIAL` (durable transition stamps
