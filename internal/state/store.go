@@ -16,9 +16,10 @@ import (
 )
 
 const (
-	// Schema 5 adds optional provider-reported usage to results and worker
-	// dispatches. The migration is additive: no existing record is rewritten.
-	SchemaVersion   = 5
+	// Schema 5 adds optional provider-reported usage and stage evidence.
+	// Schema 6 adds optional advisory effort estimates. Both migrations are
+	// additive: no existing record is rewritten.
+	SchemaVersion   = 6
 	ProtocolVersion = "orchestrator/v1"
 	stateFile       = "state.json"
 	lockDir         = ".orchestrator-state-lock"
@@ -102,6 +103,12 @@ type Task struct {
 	ValidationDurationMS int64               `json:"validation_duration_ms,omitempty"` // Go-measured validator wall time
 	ValidationEvidence   string              `json:"validation_evidence,omitempty"`
 	AssignmentHistory    []AssignmentHistory `json:"assignment_history,omitempty"`
+
+	// Advisory planner estimates. They never gate acceptance or dispatch.
+	EstimateP50Minutes int    `json:"estimate_p50_minutes,omitempty"`
+	EstimateP90Minutes int    `json:"estimate_p90_minutes,omitempty"`
+	EstimateBasis      string `json:"estimate_basis,omitempty"`
+	EstimateConfidence string `json:"estimate_confidence,omitempty"`
 }
 
 type ResultRecord struct {

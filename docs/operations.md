@@ -57,7 +57,7 @@ it does not prove an external process is alive.
 
 New/empty workspaces show `PROJECT_NOT_INITIALIZED` without creating Git, state,
 enrollment, registry records or audit events. A missing state file in an existing
-coordination directory fails closed. Existing state must be current schema 5;
+coordination directory fails closed. Existing state must be current schema 6;
 status never performs automatic migration or repair.
 
 State does not persist the run's concurrency policy. Supply the trusted policy
@@ -230,7 +230,11 @@ projection over authority that already exists:
 - Reliability, quality and throughput: retries, reassignments, failed
   dispatches and blocked tasks; accepted versus first-pass tasks with the review
   outcome; accepted tasks per recorded hour (absent until a positive span
-  exists).
+  exists); and estimate calibration (median absolute error and share within
+  p90) for assignments with recorded stage timestamps.
+- Objectives show an advisory critical-path ETA range from Planner estimates,
+  with unestimated tasks counted and open waits (blocked tasks, missing
+  authorization, awaiting review) listed separately.
 - System: audit event count, recorded span, events by operation, and the
   existing assignment/blocked/completed counts.
 - Coverage is explicit. Stage timestamps are `PARTIAL` (durable transition stamps
@@ -332,7 +336,7 @@ operation, revision and timestamp (latest twenty); role/Planner decisions and
 session reasons retain their existing attribution. Recovery records the supplied
 human actor/reason in existing state/evidence. Output is never authority.
 
-State/registry/tasks/bindings/results come from one atomically published schema-5
+State/registry/tasks/bindings/results come from one atomically published schema-6
 snapshot. The reader brackets one atomic ledger read and exact-ref host
 observations with equal structured authority revisions, retrying at most three
 times. No new lock order, lock stealing or presentation database is introduced.

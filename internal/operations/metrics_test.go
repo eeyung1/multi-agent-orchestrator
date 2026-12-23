@@ -197,6 +197,28 @@ func TestMetricsReportPausedElapsedSeparatelyFromMeasuredWork(t *testing.T) {
 	}
 }
 
+func TestMetricsEstimateCalibration(t *testing.T) {
+	m := projectMetrics(Snapshot{
+		ObservedAt: time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC),
+		Objectives: []Objective{{ID: "o"}},
+		Tasks: []Task{
+			// Actual 30m against 20/40: error 10, within p90.
+			{Assignment: Assignment{ObjectiveID: "o", TaskID: "t1"}, Estimate: &Effort{P50Minutes: 20, P90Minutes: 40},
+				Timing: StageTiming{ReservedAt: "2026-12-23T10:00:00Z", FinishedAt: "2026-12-23T10:30:00Z"}},
+			// Actual 100m against 20/40: error 80, outside p90.
+			{Assignment: Assignment{ObjectiveID: "o", TaskID: "t2"}, Estimate: &Effort{P50Minutes: 20, P90Minutes: 40},
+				Timing: StageTiming{ReservedAt: "2026-12-23T10:00:00Z", FinishedAt: "2026-12-23T11:40:00Z"}},
+			// No estimate or no timing: excluded, not counted as zero error.
+			{Assignment: Assignment{ObjectiveID: "o", TaskID: "t3"}, Timing: StageTiming{ReservedAt: "2026-12-23T10:00:00Z", FinishedAt: "2026-12-23T10:05:00Z"}},
+			{Assignment: Assignment{ObjectiveID: "o", TaskID: "t4"}, Estimate: &Effort{P50Minutes: 1, P90Minutes: 2}},
+		},
+	})
+	c := m.Objectives[0].Calibration
+	if c.Samples != 2 || c.MedianAbsErrorMinutes == nil || *c.MedianAbsErrorMinutes != 45 || c.WithinP90Share == nil || *c.WithinP90Share != 0.5 {
+		t.Fatalf("calibration: %+v", c)
+	}
+}
+
 func TestMetricsAggregatesAssignment(t *testing.T) {
 	f := setup(t)
 	ref := f.agent(t, "future-a", "session-a", agentprotocol.RoleWorker)

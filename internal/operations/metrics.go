@@ -40,22 +40,23 @@ type Metrics struct {
 // ObjectiveMetrics aggregates one objective. Usage and Cost stay null when no
 // result reported them; a reported zero is kept distinct from unknown.
 type ObjectiveMetrics struct {
-	ObjectiveID       string             `json:"objective_id"`
-	Status            string             `json:"authoritative_status"`
-	ReviewStatus      string             `json:"review_status"`
-	Tasks             int                `json:"tasks"`
-	Attempts          uint64             `json:"attempts_total"`
-	MaxGeneration     uint64             `json:"max_assignment_generation"`
-	TasksByStatus     map[string]int     `json:"tasks_by_status"`
-	ValidationByState map[string]int     `json:"validation_by_status"`
-	ReviewByState     map[string]int     `json:"review_by_status"`
-	Results           ResultMetrics      `json:"results"`
-	Reliability       ReliabilityMetrics `json:"reliability"`
-	Quality           QualityMetrics     `json:"quality"`
-	Throughput        ThroughputMetrics  `json:"throughput"`
-	Latency           LatencyMetrics     `json:"latency"`
-	Usage             *UsageMetrics      `json:"usage"`
-	Cost              *CostMetrics       `json:"cost"`
+	ObjectiveID       string              `json:"objective_id"`
+	Status            string              `json:"authoritative_status"`
+	ReviewStatus      string              `json:"review_status"`
+	Tasks             int                 `json:"tasks"`
+	Attempts          uint64              `json:"attempts_total"`
+	MaxGeneration     uint64              `json:"max_assignment_generation"`
+	TasksByStatus     map[string]int      `json:"tasks_by_status"`
+	ValidationByState map[string]int      `json:"validation_by_status"`
+	ReviewByState     map[string]int      `json:"review_by_status"`
+	Results           ResultMetrics       `json:"results"`
+	Reliability       ReliabilityMetrics  `json:"reliability"`
+	Quality           QualityMetrics      `json:"quality"`
+	Throughput        ThroughputMetrics   `json:"throughput"`
+	Calibration       EstimateCalibration `json:"estimate_calibration"`
+	Latency           LatencyMetrics      `json:"latency"`
+	Usage             *UsageMetrics       `json:"usage"`
+	Cost              *CostMetrics        `json:"cost"`
 }
 
 // ReliabilityMetrics counts recorded retries and ownership churn. A zero is a
@@ -81,6 +82,14 @@ type ThroughputMetrics struct {
 	AcceptedTasks int      `json:"accepted_tasks"`
 	SpanHours     float64  `json:"recorded_span_hours"`
 	TasksPerHour  *float64 `json:"tasks_per_hour"`
+}
+
+// EstimateCalibration compares Planner ranges with recorded elapsed time. It is
+// evidence for tuning, never a deadline or an acceptance input.
+type EstimateCalibration struct {
+	Samples               int      `json:"samples"`
+	MedianAbsErrorMinutes *float64 `json:"median_abs_error_minutes"`
+	WithinP90Share        *float64 `json:"within_p90_share"`
 }
 
 // StageLatency summarizes only intervals whose endpoints were both recorded.
@@ -200,6 +209,8 @@ func projectMetrics(snap Snapshot) Metrics {
 	}
 	collected, withTokens, withCost := 0, 0, 0
 	costKeys := map[string]bool{}
+	estimateErrors := map[string][]float64{}
+	estimateWithin := map[string]int{}
 	latency := map[string]map[string][]float64{}
 	addSample := func(id, stage string, seconds float64) {
 		if latency[id] == nil {
@@ -262,6 +273,17 @@ func projectMetrics(snap Snapshot) Metrics {
 		if task.ValidationMeasuredMS > 0 {
 			addSample(entry.ObjectiveID, "validation_measured", float64(task.ValidationMeasuredMS)/1000)
 		}
+		if task.Estimate != nil && task.Timing.ReservedAt != "" && task.Timing.FinishedAt != "" {
+			start, err1 := time.Parse(time.RFC3339, task.Timing.ReservedAt)
+			end, err2 := time.Parse(time.RFC3339, task.Timing.FinishedAt)
+			if err1 == nil && err2 == nil && !end.Before(start) {
+				actual := end.Sub(start).Minutes()
+				estimateErrors[entry.ObjectiveID] = append(estimateErrors[entry.ObjectiveID], math.Abs(actual-float64(task.Estimate.P50Minutes)))
+				if actual <= float64(task.Estimate.P90Minutes) {
+					estimateWithin[entry.ObjectiveID]++
+				}
+			}
+		}
 		if task.Result != nil {
 			entry.Results.Collected++
 			collected++
@@ -307,6 +329,15 @@ func projectMetrics(snap Snapshot) Metrics {
 		if q := &entry.Quality; q.Accepted > 0 {
 			rate := rounded(float64(q.FirstPassAccepted) / float64(q.Accepted))
 			q.FirstPassRate = &rate
+		}
+		if errs := estimateErrors[id]; len(errs) > 0 {
+			sort.Float64s(errs)
+			median := errs[len(errs)/2]
+			if len(errs)%2 == 0 {
+				median = (errs[len(errs)/2-1] + errs[len(errs)/2]) / 2
+			}
+			median, share := rounded(median), rounded(float64(estimateWithin[id])/float64(len(errs)))
+			entry.Calibration = EstimateCalibration{Samples: len(errs), MedianAbsErrorMinutes: &median, WithinP90Share: &share}
 		}
 		entry.Throughput.AcceptedTasks = entry.Quality.Accepted
 		if entry.Results.FirstRecordedUTC != "" && entry.Results.LastRecordedUTC != "" {
