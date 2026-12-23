@@ -9,6 +9,7 @@ import (
 	"io"
 	"reflect"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -61,15 +62,17 @@ func uniqueValue(d *json.Decoder, depth int, target reflect.Type) error {
 			if target != nil && target.Kind() == reflect.Map {
 				child = target.Elem()
 			} else if target != nil && target.Kind() == reflect.Struct {
-				for i := 0; i < target.NumField(); i++ {
-					field := target.Field(i)
-					tag := strings.Split(field.Tag.Get("json"), ",")[0]
-					if tag == "" {
-						tag = field.Name
-					}
-					if field.PkgPath == "" && tag != "-" && strings.EqualFold(name, tag) {
-						name, child = tag, field.Type
-						break
+				fields := fieldsOf(target)
+				if field, ok := fields.exact[name]; ok {
+					name, child = field.name, field.typ
+				} else {
+					// Preserve EqualFold semantics for non-ASCII or differently
+					// cased keys, matching the first declared field.
+					for _, field := range fields.list {
+						if strings.EqualFold(name, field.name) {
+							name, child = field.name, field.typ
+							break
+						}
 					}
 				}
 			}
@@ -86,4 +89,43 @@ func uniqueValue(d *json.Decoder, depth int, target reflect.Type) error {
 	}
 	_, err = d.Token()
 	return err
+}
+
+// jsonField is one exported, tagged struct field.
+type jsonField struct {
+	name string
+	typ  reflect.Type
+}
+
+// structFieldSet is cached per reflect.Type: exact lookup for the common path,
+// declaration-order list to preserve EqualFold's first-match behavior.
+type structFieldSet struct {
+	exact map[string]jsonField
+	list  []jsonField
+}
+
+var fieldCache sync.Map // reflect.Type -> *structFieldSet
+
+func fieldsOf(t reflect.Type) *structFieldSet {
+	if cached, ok := fieldCache.Load(t); ok {
+		return cached.(*structFieldSet)
+	}
+	set := &structFieldSet{exact: make(map[string]jsonField, t.NumField())}
+	for i := 0; i < t.NumField(); i++ {
+		field := t.Field(i)
+		tag := strings.Split(field.Tag.Get("json"), ",")[0]
+		if tag == "" {
+			tag = field.Name
+		}
+		if field.PkgPath != "" || tag == "-" {
+			continue
+		}
+		entry := jsonField{name: tag, typ: field.Type}
+		if _, exists := set.exact[tag]; !exists {
+			set.exact[tag] = entry
+		}
+		set.list = append(set.list, entry)
+	}
+	actual, _ := fieldCache.LoadOrStore(t, set)
+	return actual.(*structFieldSet)
 }
