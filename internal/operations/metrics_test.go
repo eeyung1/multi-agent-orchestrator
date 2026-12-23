@@ -79,8 +79,8 @@ func TestMetricsLatencyUsesOnlyRecordedIntervals(t *testing.T) {
 		ObservedAt: time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC),
 		Objectives: []Objective{{ID: "o", ReviewStatus: "APPROVED", ReviewDecidedAt: "2026-12-23T10:10:00Z"}},
 		Tasks: []Task{
-			{Assignment: Assignment{ObjectiveID: "o", TaskID: "t1"}, Result: &Result{RecordedAt: "2026-12-23T10:05:00Z"},
-				Timing: StageTiming{ReservedAt: "2026-12-23T10:00:00Z", SentAt: "2026-12-23T10:00:10Z", AcceptedAt: "2026-12-23T10:00:20Z", ReportedAt: "2026-12-23T10:02:20Z", FinishedAt: "2026-12-23T10:02:30Z"}},
+			{Assignment: Assignment{ObjectiveID: "o", TaskID: "t1"}, Result: &Result{RecordedAt: "2026-12-23T10:05:00Z"}, ValidationMeasuredMS: 4000,
+				Timing: StageTiming{ReservedAt: "2026-12-23T10:00:00Z", SentAt: "2026-12-23T10:00:10Z", AcceptedAt: "2026-12-23T10:00:20Z", ReportedAt: "2026-12-23T10:02:20Z", ValidatedAt: "2026-12-23T10:02:25Z", FinishedAt: "2026-12-23T10:02:30Z"}},
 			// Only the queue interval is recorded for this one.
 			{Assignment: Assignment{ObjectiveID: "o", TaskID: "t2"}, Timing: StageTiming{ReservedAt: "2026-12-23T10:00:00Z", SentAt: "2026-12-23T10:00:30Z"}},
 		},
@@ -94,7 +94,9 @@ func TestMetricsLatencyUsesOnlyRecordedIntervals(t *testing.T) {
 	}
 	check("queue", o.Latency.QueueWait, 20, 30, 2)
 	check("execution", o.Latency.Execution, 120, 120, 1)
-	check("validation", o.Latency.Validation, 10, 10, 1)
+	check("validation", o.Latency.Validation, 5, 5, 1)
+	check("collection", o.Latency.Collection, 5, 5, 1)
+	check("validation measured", o.Latency.ValidationMeasured, 4, 4, 1)
 	check("review", o.Latency.ReviewWait, 300, 300, 1)
 }
 

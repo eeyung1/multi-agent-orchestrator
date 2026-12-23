@@ -142,7 +142,7 @@ func project(workspace, repositoryID string, s *state.Snapshot, ledger coordinat
 			}
 		}
 		p := Task{Assignment: Assignment{ObjectiveID: t.ObjectiveID, TaskID: t.ID, Generation: t.AssignmentGeneration}, Description: t.Description, Scope: t.Scope, Dependencies: append([]string{}, t.DependsOn...), Capability: t.Capability, Status: t.Status, Attempt: t.Attempt,
-			Claim: "UNBOUND", Branch: t.Branch, Worktree: t.Worktree, Blocker: t.Blocker, ValidationStatus: "NOT_RECORDED", Validators: append([]string{}, t.Validation...), ValidatedHead: t.ValidatedHead, ReviewStatus: s.Reviews[t.ObjectiveID].Status, Recovery: "NONE", History: []History{}}
+			Claim: "UNBOUND", Branch: t.Branch, Worktree: t.Worktree, Blocker: t.Blocker, ValidationStatus: "NOT_RECORDED", Validators: append([]string{}, t.Validation...), ValidatedHead: t.ValidatedHead, ValidationMeasuredMS: t.ValidationDurationMS, ReviewStatus: s.Reviews[t.ObjectiveID].Status, Recovery: "NONE", History: []History{}}
 		p.HumanAction = s.Objectives[t.ObjectiveID].AuthorizedBy == ""
 		p.OwnershipRetained = t.Status == "ASSIGNED" || t.Status == "BLOCKED"
 		p.Timing = StageTiming{ValidatedAt: t.ValidatedUTC}

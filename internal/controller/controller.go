@@ -511,6 +511,7 @@ func execute(ctx context.Context, primary string, plan objective.Plan, a schedul
 		return err
 	}
 	var evidence []string
+	var validationDuration time.Duration
 	for index, name := range a.Task.Validation {
 		req.Command = c.Validators[name]
 		req.RedactArguments = false
@@ -530,13 +531,14 @@ func execute(ctx context.Context, primary string, plan objective.Plan, a schedul
 			return nil
 		}
 		result, err := execution.Run(req)
+		validationDuration += result.Duration
 		if err != nil {
 			if restored != "" {
-				return fmt.Errorf("validation %s failed: %w; %s", name, err, restored)
+				return fmt.Errorf("validation %s failed after %s (exit %d): %w; %s", name, result.Duration.Round(time.Millisecond), result.ExitCode, err, restored)
 			}
-			return fmt.Errorf("validation %s failed: %w", name, err)
+			return fmt.Errorf("validation %s failed after %s (exit %d): %w", name, result.Duration.Round(time.Millisecond), result.ExitCode, err)
 		}
-		evidence = append(evidence, fmt.Sprintf("%s %s: PASS\n%s", name, commandDisplay(req.Command), result.Output))
+		evidence = append(evidence, fmt.Sprintf("%s %s: PASS (%s, exit %d)\n%s", name, commandDisplay(req.Command), result.Duration.Round(time.Millisecond), result.ExitCode, result.Output))
 		if restored != "" {
 			evidence = append(evidence, restored)
 		}
@@ -547,6 +549,7 @@ func execute(ctx context.Context, primary string, plan objective.Plan, a schedul
 	in := input(primary, plan.ID, task)
 	in.ValidatedHead = boundary.Head
 	in.Validation = strings.Join(evidence, "\n")
+	in.ValidationDurationMS = validationDuration.Milliseconds()
 	if a.WorkerDispatch != nil {
 		s, err := scheduler.Read(primary)
 		if err != nil {

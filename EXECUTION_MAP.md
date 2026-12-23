@@ -229,7 +229,7 @@ limitations: <none | ...>
 | 21 | Not started | - | - |
 | 20 | Not started | - | - |
 | 7-11 | 7 Done, 8 Done, 9 Done, 10 Done (LICENSE pending owner choice), 11 Done | optimization/batch-2 | Batch 2: redacted slog handler + --log-level; RedactText shared |
-| 12 | Partial: read-only metrics projection, bounded budget leases, schema-5 usage fields with locked v4→v5 migration, terminal worker usage captured into dispatch/results, advisory p90 lease in WorkerContext, durable stage timestamps + latency medians | optimization/batch-4 | `metrics [--json]`; usage persisted verbatim, null when unknown; migration/interruption/old-reader tests; lease pure and never gates; latency samples reported, elapsed ≠ measured work |
+| 12 | Partial: read-only metrics projection, bounded budget leases, schema-5 usage fields with locked v4→v5 migration, terminal worker usage captured into dispatch/results, advisory p90 lease in WorkerContext, durable stage timestamps + latency medians, Go-measured validator time | optimization/batch-4 | `metrics [--json]`; usage persisted verbatim, null when unknown; migration/interruption/old-reader tests; lease pure and never gates; latency samples reported, elapsed ≠ measured work |
 | 13 | Done | optimization/batch-2 | read-only MCP facade cmd/mcp-server + tests |
 | 14 | Done | optimization/batch-2 | -short skips: controller 190s -> 66s, full suite unchanged |
 | 16 | Not started | - | - |

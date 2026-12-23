@@ -98,7 +98,8 @@ type Task struct {
 	BaseSHA              string              `json:"base_sha,omitempty"`
 	Blocker              string              `json:"blocker,omitempty"`
 	ValidatedHead        string              `json:"validated_head,omitempty"`
-	ValidatedUTC         string              `json:"validated_utc,omitempty"` // when Go recorded exact-head evidence
+	ValidatedUTC         string              `json:"validated_utc,omitempty"`          // when Go recorded exact-head evidence
+	ValidationDurationMS int64               `json:"validation_duration_ms,omitempty"` // Go-measured validator wall time
 	ValidationEvidence   string              `json:"validation_evidence,omitempty"`
 	AssignmentHistory    []AssignmentHistory `json:"assignment_history,omitempty"`
 }

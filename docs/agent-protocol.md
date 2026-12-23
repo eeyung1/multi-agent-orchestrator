@@ -238,13 +238,15 @@ migration. Configured managed dispatch stays compatible; enrolled dispatch is op
   and as-of date. `WorkerDispatch` also records optional stage timestamps
   (reserved, sent, accepted, reported, finished), `Task` records
   `validated_utc`, and `ResultRecord` records the enrolled `dispatch_id`.
+  `Task` also records the Go-measured validator wall time in milliseconds.
 - **Semantics.** A missing field is unknown, never zero; a reported zero is
   kept. Cost exists only with an explicit basis, currency and date. Nothing
   derives usage or cost from wall time or elapsed ledger entries. Stage
   intervals are elapsed time between durable transitions: execution spans
   acceptance to terminal report and therefore includes pauses. They are not
   measured CPU or agent work, and a median is reported only over recorded
-  intervals with its sample count.
+  intervals with its sample count. Go-measured validator time is reported
+  separately from the reported→validated elapsed interval.
 - **Migration.** The 4→5 step is additive: no record is rewritten and no value
   is backfilled. It runs under the existing state lock, advances authority by one
   audited revision, and is idempotent on reopen.

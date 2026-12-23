@@ -84,6 +84,9 @@ func RecordValidation(in ResultInput) error {
 		previous := t.ValidatedHead
 		t.ValidatedHead = head
 		t.ValidationEvidence = in.Validation
+		if in.ValidationDurationMS > 0 {
+			t.ValidationDurationMS = in.ValidationDurationMS
+		}
 		if t.ValidatedUTC == "" || previous != head {
 			t.ValidatedUTC = time.Now().UTC().Format(time.RFC3339)
 		}

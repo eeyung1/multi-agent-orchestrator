@@ -85,6 +85,11 @@ func (s Snapshot) validateRecordedUsage() error {
 		}
 	}
 	for id, t := range s.Tasks {
+		if t.ValidationDurationMS != 0 {
+			if s.Authority.Schema < 5 || t.ValidationDurationMS < 0 {
+				return fmt.Errorf("task %s validation duration is invalid for this schema", id)
+			}
+		}
 		if t.ValidatedUTC == "" {
 			continue
 		}

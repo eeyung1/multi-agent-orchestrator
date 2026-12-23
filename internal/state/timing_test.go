@@ -42,7 +42,7 @@ func TestStageIdentityRequiresSchema5(t *testing.T) {
 	}
 	if err := store.Update("test", "record-stage", func(s *Snapshot) error {
 		s.Results["r"] = ResultRecord{ID: "r", DispatchID: "dispatch-1"}
-		s.Tasks["o::t"] = Task{ID: "t", ObjectiveID: "o", ValidatedHead: "head", ValidationEvidence: "pass", ValidatedUTC: "2026-12-23T10:00:00Z"}
+		s.Tasks["o::t"] = Task{ID: "t", ObjectiveID: "o", ValidatedHead: "head", ValidationEvidence: "pass", ValidatedUTC: "2026-12-23T10:00:00Z", ValidationDurationMS: 250}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -51,7 +51,7 @@ func TestStageIdentityRequiresSchema5(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Results["r"].DispatchID != "dispatch-1" || s.Tasks["o::t"].ValidatedUTC == "" {
+	if s.Results["r"].DispatchID != "dispatch-1" || s.Tasks["o::t"].ValidatedUTC == "" || s.Tasks["o::t"].ValidationDurationMS != 250 {
 		t.Fatal("stage identity was not persisted")
 	}
 	s.Authority.Schema = 4

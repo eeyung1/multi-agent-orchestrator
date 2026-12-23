@@ -124,32 +124,33 @@ type StageTiming struct {
 	ValidatedAt string `json:"validated_at,omitempty"`
 }
 type Task struct {
-	Assignment        Assignment                `json:"assignment"`
-	Description       string                    `json:"description"`
-	Scope             string                    `json:"scope"`
-	Dependencies      []string                  `json:"dependencies"`
-	Capability        string                    `json:"required_capability"`
-	Status            string                    `json:"authoritative_status"`
-	Owner             *Owner                    `json:"owner"`
-	OwnershipRetained bool                      `json:"ownership_retained"`
-	Attempt           uint64                    `json:"attempt"`
-	OperationalStatus string                    `json:"operational_status"`
-	Claim             string                    `json:"claim_status"` // status only, never private claim material
-	Branch            string                    `json:"branch"`
-	Worktree          string                    `json:"worktree"`
-	DispatchPhase     string                    `json:"dispatch_phase"`
-	LastMessage       agentprotocol.MessageType `json:"last_worker_message,omitempty"`
-	Progress          string                    `json:"agent_report_summary"`
-	Blocker           string                    `json:"go_blocker"`
-	ValidationStatus  string                    `json:"validation_status"`
-	Validators        []string                  `json:"validators"`
-	ValidatedHead     string                    `json:"validated_head"`
-	ReviewStatus      string                    `json:"review_status"`
-	Recovery          string                    `json:"recovery"`
-	HumanAction       bool                      `json:"requires_human_action"`
-	History           []History                 `json:"assignment_history"`
-	Result            *Result                   `json:"result"`
-	Timing            StageTiming               `json:"timing"`
+	Assignment           Assignment                `json:"assignment"`
+	Description          string                    `json:"description"`
+	Scope                string                    `json:"scope"`
+	Dependencies         []string                  `json:"dependencies"`
+	Capability           string                    `json:"required_capability"`
+	Status               string                    `json:"authoritative_status"`
+	Owner                *Owner                    `json:"owner"`
+	OwnershipRetained    bool                      `json:"ownership_retained"`
+	Attempt              uint64                    `json:"attempt"`
+	OperationalStatus    string                    `json:"operational_status"`
+	Claim                string                    `json:"claim_status"` // status only, never private claim material
+	Branch               string                    `json:"branch"`
+	Worktree             string                    `json:"worktree"`
+	DispatchPhase        string                    `json:"dispatch_phase"`
+	LastMessage          agentprotocol.MessageType `json:"last_worker_message,omitempty"`
+	Progress             string                    `json:"agent_report_summary"`
+	Blocker              string                    `json:"go_blocker"`
+	ValidationStatus     string                    `json:"validation_status"`
+	Validators           []string                  `json:"validators"`
+	ValidatedHead        string                    `json:"validated_head"`
+	ValidationMeasuredMS int64                     `json:"validation_measured_ms,omitempty"`
+	ReviewStatus         string                    `json:"review_status"`
+	Recovery             string                    `json:"recovery"`
+	HumanAction          bool                      `json:"requires_human_action"`
+	History              []History                 `json:"assignment_history"`
+	Result               *Result                   `json:"result"`
+	Timing               StageTiming               `json:"timing"`
 }
 type Counts struct {
 	ActiveAssignments int  `json:"active_assignments"`

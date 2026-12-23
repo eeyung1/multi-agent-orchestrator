@@ -19,6 +19,7 @@ type ResultInput struct {
 	Workspace, ObjectiveID, TaskID, SessionID, Token, Branch, Worktree, Validation string
 	ValidatedHead                                                                  string
 	AssignmentGeneration                                                           uint64
+	ValidationDurationMS                                                           int64
 	Artifacts, Blockers, Limitations                                               []string
 	Usage                                                                          *agentprotocol.Usage
 }

@@ -67,10 +67,12 @@ type StageLatency struct {
 // between acceptance and the terminal report and therefore includes pauses; it
 // is not measured CPU/agent work.
 type LatencyMetrics struct {
-	QueueWait  StageLatency `json:"queue_wait"`
-	Execution  StageLatency `json:"execution"`
-	Validation StageLatency `json:"validation"`
-	ReviewWait StageLatency `json:"review_wait"`
+	QueueWait          StageLatency `json:"queue_wait"`
+	Execution          StageLatency `json:"execution"`
+	Validation         StageLatency `json:"validation"`
+	Collection         StageLatency `json:"collection"`
+	ReviewWait         StageLatency `json:"review_wait"`
+	ValidationMeasured StageLatency `json:"validation_measured"`
 }
 
 // ResultMetrics counts collected results and their recorded span.
@@ -167,6 +169,12 @@ func projectMetrics(snap Snapshot) Metrics {
 	collected, withTokens, withCost := 0, 0, 0
 	costKeys := map[string]bool{}
 	latency := map[string]map[string][]float64{}
+	addSample := func(id, stage string, seconds float64) {
+		if latency[id] == nil {
+			latency[id] = map[string][]float64{}
+		}
+		latency[id][stage] = append(latency[id][stage], seconds)
+	}
 	addLatency := func(id, stage, from, to string) {
 		if from == "" || to == "" {
 			return
@@ -176,10 +184,7 @@ func projectMetrics(snap Snapshot) Metrics {
 		if err1 != nil || err2 != nil || end.Before(start) {
 			return
 		}
-		if latency[id] == nil {
-			latency[id] = map[string][]float64{}
-		}
-		latency[id][stage] = append(latency[id][stage], end.Sub(start).Seconds())
+		addSample(id, stage, end.Sub(start).Seconds())
 	}
 	reviewDecided := map[string]string{}
 	for _, o := range snap.Objectives {
@@ -201,7 +206,11 @@ func projectMetrics(snap Snapshot) Metrics {
 		entry.ReviewByState[orUnknown(task.ReviewStatus)]++
 		addLatency(entry.ObjectiveID, "queue_wait", task.Timing.ReservedAt, task.Timing.SentAt)
 		addLatency(entry.ObjectiveID, "execution", task.Timing.AcceptedAt, task.Timing.ReportedAt)
-		addLatency(entry.ObjectiveID, "validation", task.Timing.ReportedAt, task.Timing.FinishedAt)
+		addLatency(entry.ObjectiveID, "validation", task.Timing.ReportedAt, task.Timing.ValidatedAt)
+		addLatency(entry.ObjectiveID, "collection", task.Timing.ValidatedAt, task.Timing.FinishedAt)
+		if task.ValidationMeasuredMS > 0 {
+			addSample(entry.ObjectiveID, "validation_measured", float64(task.ValidationMeasuredMS)/1000)
+		}
 		if task.Result != nil {
 			entry.Results.Collected++
 			collected++
@@ -235,10 +244,12 @@ func projectMetrics(snap Snapshot) Metrics {
 			addLatency(id, "review_wait", entry.Results.LastRecordedUTC, decided)
 		}
 		entry.Latency = LatencyMetrics{
-			QueueWait:  stageLatency(latency[id]["queue_wait"]),
-			Execution:  stageLatency(latency[id]["execution"]),
-			Validation: stageLatency(latency[id]["validation"]),
-			ReviewWait: stageLatency(latency[id]["review_wait"]),
+			QueueWait:          stageLatency(latency[id]["queue_wait"]),
+			Execution:          stageLatency(latency[id]["execution"]),
+			Validation:         stageLatency(latency[id]["validation"]),
+			Collection:         stageLatency(latency[id]["collection"]),
+			ReviewWait:         stageLatency(latency[id]["review_wait"]),
+			ValidationMeasured: stageLatency(latency[id]["validation_measured"]),
 		}
 	}
 	m.Coverage.TokenUsage = coverageCount(withTokens, collected)
