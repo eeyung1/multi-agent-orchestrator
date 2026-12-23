@@ -94,3 +94,25 @@ func TestOpenRefusesAmbiguousLegacyOperationalState(t *testing.T) {
 		t.Fatal("expected ambiguous legacy state to fail closed")
 	}
 }
+
+func TestPrivateStateModes(t *testing.T) {
+	root := t.TempDir()
+	s, err := Open(root, "repo:test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Update("test", "write", func(snap *Snapshot) error {
+		snap.Sessions["x"] = Session{ID: "x"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.Stat(filepath.Join(root, "multi-agent-orchestrator"))
+	if err != nil || dir.Mode().Perm() != 0o700 {
+		t.Fatalf("state directory mode: %v %v", dir.Mode(), err)
+	}
+	file, err := os.Stat(s.path)
+	if err != nil || file.Mode().Perm() != 0o600 {
+		t.Fatalf("state file mode: %v %v", file.Mode(), err)
+	}
+}

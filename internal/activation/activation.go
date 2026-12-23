@@ -56,7 +56,7 @@ func Activate(workspace, agent, role string) (Result, error) {
 	defer release()
 
 	coord := filepath.Join(primary, coordinationDir)
-	if err := os.MkdirAll(coord, 0o755); err != nil {
+	if err := os.MkdirAll(coord, 0o700); err != nil {
 		return Result{}, err
 	}
 

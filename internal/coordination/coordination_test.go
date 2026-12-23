@@ -128,3 +128,14 @@ func TestActiveAgentFieldsDoNotConflictWithClaimScopes(t *testing.T) {
 		t.Fatalf("active-agent heartbeat must not be parsed as a claim scope: %v", err)
 	}
 }
+
+func TestAtomicWriteIsPrivate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ledger.md")
+	if err := atomicWrite(path, "private\n"); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("ledger mode: %v %v", info.Mode(), err)
+	}
+}
