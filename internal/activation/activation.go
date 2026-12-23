@@ -26,6 +26,10 @@ type Result struct {
 	CoordinationDir string
 }
 
+// ErrPublicationPending means the session is registered in structured state but
+// its operational ledger row was not published. Retry with PublishSession.
+var ErrPublicationPending = errors.New("session registered; operational publication pending")
+
 func Activate(workspace, agent, role string) (Result, error) {
 	root, err := filepath.Abs(workspace)
 	if err != nil {
@@ -48,31 +52,8 @@ func Activate(workspace, agent, role string) (Result, error) {
 		return Result{}, err
 	}
 
-	lock := filepath.Join(primary, lockDir)
-	release, err := locking.Acquire(lock)
-	if err != nil {
-		return Result{}, err
-	}
-	defer release()
-
-	coord := filepath.Join(primary, coordinationDir)
-	if err := os.MkdirAll(coord, 0o755); err != nil {
-		return Result{}, err
-	}
-
 	session, err := sessionID(agent)
 	if err != nil {
-		return Result{}, err
-	}
-	now := time.Now().UTC().Format(time.RFC3339)
-
-	if err := ensureFile(filepath.Join(coord, "agentmeeting.md"), agentMeetingTemplate); err != nil {
-		return Result{}, err
-	}
-	if err := ensureFile(filepath.Join(coord, "coordination.md"), coordinationTemplate); err != nil {
-		return Result{}, err
-	}
-	if err := ensureFile(filepath.Join(coord, "resolution.md"), resolutionTemplate); err != nil {
 		return Result{}, err
 	}
 
@@ -89,12 +70,53 @@ func Activate(workspace, agent, role string) (Result, error) {
 		return Result{}, err
 	}
 
-	line := fmt.Sprintf("| %s | %s | ACTIVE | %s | activation | - | structured-state |\n", session, role, now)
-	if err := appendFile(filepath.Join(coord, "agentmeeting.md"), line); err != nil {
-		return Result{}, err
+	coord := filepath.Join(primary, coordinationDir)
+	// Publication happens after the structured registration, in the opposite
+	// lock, and never while holding both. A failure is reported with the session
+	// ID so it can be retried.
+	if err := PublishSession(primary, session, role); err != nil {
+		return Result{SessionID: session, State: "ACTIVE_PENDING_PUBLICATION", CoordinationDir: coord}, fmt.Errorf("%w: %s: %v", ErrPublicationPending, session, err)
 	}
 
 	return Result{SessionID: session, State: "ACTIVE", CoordinationDir: coord}, nil
+}
+
+// PublishSession appends the operational session row under the coordination
+// lock. It is idempotent: an existing row for the session is left unchanged.
+func PublishSession(primary, session, role string) error {
+	lock := filepath.Join(primary, lockDir)
+	release, err := locking.Acquire(lock)
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	coord := filepath.Join(primary, coordinationDir)
+	if err := os.MkdirAll(coord, 0o700); err != nil {
+		return err
+	}
+	meeting := filepath.Join(coord, "agentmeeting.md")
+	if err := ensureFile(meeting, agentMeetingTemplate); err != nil {
+		return err
+	}
+	if err := ensureFile(filepath.Join(coord, "coordination.md"), coordinationTemplate); err != nil {
+		return err
+	}
+	if err := ensureFile(filepath.Join(coord, "resolution.md"), resolutionTemplate); err != nil {
+		return err
+	}
+	data, err := os.ReadFile(meeting)
+	if err != nil {
+		return err
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		parts := strings.Split(strings.TrimSpace(line), "|")
+		if len(parts) == 9 && strings.TrimSpace(parts[1]) == session {
+			return nil
+		}
+	}
+	line := fmt.Sprintf("| %s | %s | ACTIVE | %s | activation | - | structured-state |\n", session, role, time.Now().UTC().Format(time.RFC3339))
+	return appendFile(meeting, line)
 }
 
 func sessionID(agent string) (string, error) {
@@ -110,7 +132,7 @@ func sessionID(agent string) (string, error) {
 }
 
 func ensureFile(path, content string) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if errors.Is(err, os.ErrExist) {
 		return nil
 	}
@@ -123,7 +145,7 @@ func ensureFile(path, content string) error {
 }
 
 func appendFile(path, content string) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o644)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}

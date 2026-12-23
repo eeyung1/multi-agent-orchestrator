@@ -19,7 +19,32 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - run: go test ./...
+      - name: Record Go version
+        run: go version
+      - name: Build
+        run: go build ./...
+      - name: Format check
+        run: |
+          files=$(git ls-files -z '*.go' | xargs -0 gofmt -l)
+          if [ -n "$files" ]; then
+            echo "Unformatted files:"
+            echo "$files"
+            exit 1
+          fi
+      - name: Vet
+        run: go vet ./...
+      - name: Race detector (concurrency packages)
+        run: go test -race -count=1 ./internal/state ./internal/scheduler ./internal/coordination ./internal/execution ./internal/agentregistry ./internal/agenttransport ./internal/agentattachment
+      - name: Tests with coverage
+        run: go test -count=1 -coverprofile=coverage.out ./...
+      - name: Coverage summary
+        run: go tool cover -func=coverage.out | tail -1
+      - name: Upload coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-coverage
+          path: coverage.out
+          if-no-files-found: error
 
   python:
     name: Python tests

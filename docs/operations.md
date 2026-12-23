@@ -135,6 +135,104 @@ through existing authoritative APIs and the owning host. To select/replace a
 Planner or authorize Worker roles, use the existing exact-session human prompts;
 this CLI does not pretend to attach a Planner to a different process's transport.
 
+## Handoff reconciliation
+
+`status --handoff` is an opt-in, read-only reconciliation report for prompt-driven
+projects. It preserves the existing status contract and adds a separate
+`orchestrator-handoff/v1` view (`--json` for structured output):
+
+- **Sources** are reported separately as `PRESENT`, `EMPTY`, `ABSENT` or
+  `UNREADABLE`: Go structured state, the operational ledger, the planner
+  `## Feature Backlog` table and local Git evidence.
+- **Planner backlog rows** are parsed with or without outer pipes and with escaped
+  cells, and are matched to structured tasks by task ID.
+- **Operational sessions** come from the active-agent table; claim material is
+  never published. **Live claims** come from Go authority.
+- **Git evidence** is local branch ancestry only: present, head, base and whether
+  the branch is merged into the base. It is not remote publication or CI status.
+- **Review items** flag working sessions without a claim, held claims without an
+  assignment, handoffs without validation, and done rows without verified
+  integration. They are observations, never repairs.
+
+The command takes bounded reads, performs no writes, acquires no ownership and
+does not migrate or repair state. A malformed backlog row becomes an explicit
+diagnostic rather than a fatal error; malformed authority or operational rows
+still fail closed.
+
+## Lock order
+
+Two locks guard local authority: `.orchestrator-state-lock` for structured
+`state.json` and `.agent-coordination-lock` for the Markdown ledgers. When nesting
+is unavoidable, acquire **structured state first, coordination second**, and hold
+both only for the bounded read-modify-write. Never run Git, validators or network
+operations while holding both.
+
+Prefer sequential, non-nested acquisition. Activation registers the structured
+session, releases that lock, then publishes the ledger row. If publication fails,
+the session ID is reported and the row can be retried idempotently:
+
+```bash
+go run ./cmd/orchestrator --workspace ~/Projects/project \
+  --publish-session --session <session-id> --role <role>
+```
+
+## Lock inspection and recovery
+
+Locks live in the primary checkout: `.orchestrator-state-lock` and
+`.agent-coordination-lock`. A crashed holder leaves the directory behind; age is
+never a reason to remove it.
+
+Read-only inspection prints the holder metadata (acquisition ID, host, PID,
+operation and time) or `holder_metadata_known: false` for a legacy lock:
+
+```bash
+go run ./cmd/orchestrator --lock-inspect --lock-path ~/Projects/project/.orchestrator-state-lock
+```
+
+Recovery requires all of: every writer stopped (Planner, workers, controller),
+the exact acquisition ID from inspection, the holder on this host, and its
+process no longer alive:
+
+```bash
+go run ./cmd/orchestrator --unlock \
+  --lock-path ~/Projects/project/.orchestrator-state-lock \
+  --expected-acquisition <acquisition-id> --writers-stopped
+```
+
+Legacy locks without metadata are refused. Manually verify that no writer runs,
+then remove the directory yourself. Removing a lock never transfers a task or a
+claim.
+
+## MCP facade (read-only)
+
+`cmd/mcp-server` exposes read-only orchestrator operations over MCP on stdio:
+
+```bash
+go run ./cmd/mcp-server --workspace ~/Projects/project --purpose "operator inspection"
+```
+
+Tools: `status`, `list_objectives`, `inspect_agent`, `inspect_task`, `get_result`.
+It is a facade over the existing operations package: no writes, no ownership,
+no new authority. `--workspace` and `--purpose` are required, unknown or
+non-read-only tools are denied, and stdio messages are bounded.
+
+## Metrics projection
+
+`metrics [--json]` is a read-only, versioned (`orchestrator-metrics/v1`)
+projection over authority that already exists:
+
+- Per objective: task count, attempts, maximum assignment generation, tasks by
+  status, validation and review states, collected results with their recorded
+  span.
+- System: audit event count, recorded span, events by operation, and the
+  existing assignment/blocked/completed counts.
+- Coverage is explicit. Stage timestamps are `PARTIAL` (only audit and result
+  times exist), token usage and cost are `UNAVAILABLE` and serialize as `null` -
+  they are never inferred from wall time.
+
+It records nothing and writes nothing. Provider usage capture and any schema
+change for persistent metrics are separate work.
+
 ## JSON and watch
 
 JSON has explicit `version: orchestrator-operations/v1`, state schema/protocol,

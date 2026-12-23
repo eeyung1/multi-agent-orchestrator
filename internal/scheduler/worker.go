@@ -48,6 +48,8 @@ func workerStore(workspace string) (*state.Store, error) {
 
 // WorkerEvent is an internal authoritative handler. The transport's private Ref
 // and persisted task dispatch must BOTH match. Agent fields cannot create state.
+// WorkerEvent is a compatibility wrapper rooted at the process lifetime. New
+// callers that need cancellation or bounded waiting must use WorkerEventContext.
 func WorkerEvent(workspace string, ref state.AgentRef, e agentprotocol.Envelope) error {
 	return workerEvent(context.Background(), workspace, ref, e)
 }
