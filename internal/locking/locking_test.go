@@ -52,6 +52,29 @@ func TestContentionNeverTakesOver(t *testing.T) {
 	}
 }
 
+func TestAcquireWaitsPastOneSecondContention(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lock")
+	first, err := AcquireFor(path, "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	released := make(chan struct{})
+	go func() {
+		time.Sleep(1200 * time.Millisecond)
+		_ = first.Release()
+		close(released)
+	}()
+
+	second, err := AcquireFor(path, "second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-released
+	if err := second.Release(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestReleaseRejectsChangedOwnership(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "lock")
 	l, err := AcquireFor(path, "first")
