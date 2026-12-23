@@ -223,13 +223,16 @@ projection over authority that already exists:
 
 - Per objective: task count, attempts, maximum assignment generation, tasks by
   status, validation and review states, collected results with their recorded
-  span, and provider-reported token/cost totals when a result carries them.
+  span, provider-reported token/cost totals when a result carries them, and
+  stage latency (queue wait, execution, validation, review wait) as median and
+  tail over recorded intervals only.
 - System: audit event count, recorded span, events by operation, and the
   existing assignment/blocked/completed counts.
-- Coverage is explicit. Stage timestamps are `PARTIAL` (only audit and result
-  times exist). Token usage and cost are `AVAILABLE` only when every collected
-  result reported them, `PARTIAL` when some did, and `UNAVAILABLE` (serialized as
-  `null`) when none did - they are never inferred from wall time.
+- Coverage is explicit. Stage timestamps are `PARTIAL` (durable transition stamps
+  plus audit and result times, not full per-stage coverage). Token usage and cost
+  are `AVAILABLE` only when every collected result reported them, `PARTIAL` when
+  some did, and `UNAVAILABLE` (serialized as `null`) when none did - they are
+  never inferred from wall time.
 
 It records nothing and writes nothing. Usage arrives only through an agent's
 terminal worker report and is preserved verbatim; an unreported metric stays

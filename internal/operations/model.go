@@ -40,6 +40,7 @@ type Objective struct {
 	Status          string `json:"authoritative_status"`
 	Authorized      bool   `json:"human_authorized"`
 	ReviewStatus    string `json:"review_status"`
+	ReviewDecidedAt string `json:"review_decided_at,omitempty"`
 	PlannerProvider string `json:"managed_planner_provider,omitempty"`
 }
 type Assignment struct {
@@ -109,6 +110,18 @@ type Result struct {
 	EvidencePresent bool                 `json:"validation_evidence_present"`
 	Artifacts       []string             `json:"artifacts"`
 	Usage           *agentprotocol.Usage `json:"usage"`
+	DispatchID      string               `json:"dispatch_id,omitempty"`
+}
+
+// StageTiming is recorded evidence only. An empty field is unknown, not zero;
+// intervals that span a pause are elapsed time, not measured work.
+type StageTiming struct {
+	ReservedAt  string `json:"reserved_at,omitempty"`
+	SentAt      string `json:"sent_at,omitempty"`
+	AcceptedAt  string `json:"accepted_at,omitempty"`
+	ReportedAt  string `json:"reported_at,omitempty"`
+	FinishedAt  string `json:"finished_at,omitempty"`
+	ValidatedAt string `json:"validated_at,omitempty"`
 }
 type Task struct {
 	Assignment        Assignment                `json:"assignment"`
@@ -136,6 +149,7 @@ type Task struct {
 	HumanAction       bool                      `json:"requires_human_action"`
 	History           []History                 `json:"assignment_history"`
 	Result            *Result                   `json:"result"`
+	Timing            StageTiming               `json:"timing"`
 }
 type Counts struct {
 	ActiveAssignments int  `json:"active_assignments"`

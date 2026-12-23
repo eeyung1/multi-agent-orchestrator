@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -49,8 +50,27 @@ type ObjectiveMetrics struct {
 	ValidationByState map[string]int `json:"validation_by_status"`
 	ReviewByState     map[string]int `json:"review_by_status"`
 	Results           ResultMetrics  `json:"results"`
+	Latency           LatencyMetrics `json:"latency"`
 	Usage             *UsageMetrics  `json:"usage"`
 	Cost              *CostMetrics   `json:"cost"`
+}
+
+// StageLatency summarizes only intervals whose endpoints were both recorded.
+// Samples is zero when the stage is unmeasurable; no value is invented.
+type StageLatency struct {
+	MedianSeconds *float64 `json:"median_seconds"`
+	MaxSeconds    *float64 `json:"max_seconds"`
+	Samples       int      `json:"samples"`
+}
+
+// LatencyMetrics separates recorded stage intervals. Execution is elapsed time
+// between acceptance and the terminal report and therefore includes pauses; it
+// is not measured CPU/agent work.
+type LatencyMetrics struct {
+	QueueWait  StageLatency `json:"queue_wait"`
+	Execution  StageLatency `json:"execution"`
+	Validation StageLatency `json:"validation"`
+	ReviewWait StageLatency `json:"review_wait"`
 }
 
 // ResultMetrics counts collected results and their recorded span.
@@ -146,9 +166,28 @@ func projectMetrics(snap Snapshot) Metrics {
 	}
 	collected, withTokens, withCost := 0, 0, 0
 	costKeys := map[string]bool{}
+	latency := map[string]map[string][]float64{}
+	addLatency := func(id, stage, from, to string) {
+		if from == "" || to == "" {
+			return
+		}
+		start, err1 := time.Parse(time.RFC3339, from)
+		end, err2 := time.Parse(time.RFC3339, to)
+		if err1 != nil || err2 != nil || end.Before(start) {
+			return
+		}
+		if latency[id] == nil {
+			latency[id] = map[string][]float64{}
+		}
+		latency[id][stage] = append(latency[id][stage], end.Sub(start).Seconds())
+	}
+	reviewDecided := map[string]string{}
 	for _, o := range snap.Objectives {
 		entry := get(o.ID)
 		entry.Status, entry.ReviewStatus = o.Status, o.ReviewStatus
+		if o.ReviewDecidedAt != "" {
+			reviewDecided[o.ID] = o.ReviewDecidedAt
+		}
 	}
 	for _, task := range snap.Tasks {
 		entry := get(task.Assignment.ObjectiveID)
@@ -160,6 +199,9 @@ func projectMetrics(snap Snapshot) Metrics {
 		entry.TasksByStatus[task.Status]++
 		entry.ValidationByState[orUnknown(task.ValidationStatus)]++
 		entry.ReviewByState[orUnknown(task.ReviewStatus)]++
+		addLatency(entry.ObjectiveID, "queue_wait", task.Timing.ReservedAt, task.Timing.SentAt)
+		addLatency(entry.ObjectiveID, "execution", task.Timing.AcceptedAt, task.Timing.ReportedAt)
+		addLatency(entry.ObjectiveID, "validation", task.Timing.ReportedAt, task.Timing.FinishedAt)
 		if task.Result != nil {
 			entry.Results.Collected++
 			collected++
@@ -188,6 +230,15 @@ func projectMetrics(snap Snapshot) Metrics {
 		if u := usage[id]; u != nil {
 			entry.Usage = u.usage()
 			entry.Cost = u.cost()
+		}
+		if decided := reviewDecided[id]; decided != "" {
+			addLatency(id, "review_wait", entry.Results.LastRecordedUTC, decided)
+		}
+		entry.Latency = LatencyMetrics{
+			QueueWait:  stageLatency(latency[id]["queue_wait"]),
+			Execution:  stageLatency(latency[id]["execution"]),
+			Validation: stageLatency(latency[id]["validation"]),
+			ReviewWait: stageLatency(latency[id]["review_wait"]),
 		}
 	}
 	m.Coverage.TokenUsage = coverageCount(withTokens, collected)
@@ -320,6 +371,23 @@ func coverageCount(present, total int) string {
 	default:
 		return Partial
 	}
+}
+
+// stageLatency reports a median and tail over recorded intervals only.
+func stageLatency(samples []float64) StageLatency {
+	if len(samples) == 0 {
+		return StageLatency{}
+	}
+	sort.Float64s(samples)
+	median := samples[len(samples)/2]
+	if len(samples)%2 == 0 {
+		median = (samples[len(samples)/2-1] + samples[len(samples)/2]) / 2
+	}
+	round := func(v float64) *float64 {
+		v = math.Round(v*1000) / 1000
+		return &v
+	}
+	return StageLatency{MedianSeconds: round(median), MaxSeconds: round(samples[len(samples)-1]), Samples: len(samples)}
 }
 
 // tokenCell keeps an unreported metric visibly unknown instead of printing 0.

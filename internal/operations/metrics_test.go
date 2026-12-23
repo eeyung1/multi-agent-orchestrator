@@ -74,6 +74,30 @@ func TestMetricsReportRecordedUsageAndCoverage(t *testing.T) {
 	}
 }
 
+func TestMetricsLatencyUsesOnlyRecordedIntervals(t *testing.T) {
+	m := projectMetrics(Snapshot{
+		ObservedAt: time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC),
+		Objectives: []Objective{{ID: "o", ReviewStatus: "APPROVED", ReviewDecidedAt: "2026-12-23T10:10:00Z"}},
+		Tasks: []Task{
+			{Assignment: Assignment{ObjectiveID: "o", TaskID: "t1"}, Result: &Result{RecordedAt: "2026-12-23T10:05:00Z"},
+				Timing: StageTiming{ReservedAt: "2026-12-23T10:00:00Z", SentAt: "2026-12-23T10:00:10Z", AcceptedAt: "2026-12-23T10:00:20Z", ReportedAt: "2026-12-23T10:02:20Z", FinishedAt: "2026-12-23T10:02:30Z"}},
+			// Only the queue interval is recorded for this one.
+			{Assignment: Assignment{ObjectiveID: "o", TaskID: "t2"}, Timing: StageTiming{ReservedAt: "2026-12-23T10:00:00Z", SentAt: "2026-12-23T10:00:30Z"}},
+		},
+	})
+	o := m.Objectives[0]
+	check := func(name string, got StageLatency, median, max float64, samples int) {
+		t.Helper()
+		if got.Samples != samples || got.MedianSeconds == nil || *got.MedianSeconds != median || got.MaxSeconds == nil || *got.MaxSeconds != max {
+			t.Fatalf("%s latency: %+v", name, got)
+		}
+	}
+	check("queue", o.Latency.QueueWait, 20, 30, 2)
+	check("execution", o.Latency.Execution, 120, 120, 1)
+	check("validation", o.Latency.Validation, 10, 10, 1)
+	check("review", o.Latency.ReviewWait, 300, 300, 1)
+}
+
 func TestMetricsAggregatesAssignment(t *testing.T) {
 	f := setup(t)
 	ref := f.agent(t, "future-a", "session-a", agentprotocol.RoleWorker)

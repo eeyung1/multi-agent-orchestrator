@@ -17,6 +17,14 @@ type WorkerDispatch struct {
 	Phase       string                          `json:"phase"`            // RESERVED -> SENT -> ACCEPTED -> REPORTED -> FINISHED; failures -> FAILED
 	Detail      string                          `json:"detail,omitempty"` // bounded latest progress/terminal evidence
 	Usage       *agentprotocol.Usage            `json:"usage,omitempty"`  // provider-reported; nil is unknown, never zero
+
+	// Stage timestamps are an additive, optional record of when each durable
+	// transition happened. Absent means unknown (legacy or untimed), never zero.
+	ReservedUTC string `json:"reserved_utc,omitempty"`
+	SentUTC     string `json:"sent_utc,omitempty"`
+	AcceptedUTC string `json:"accepted_utc,omitempty"`
+	ReportedUTC string `json:"reported_utc,omitempty"`
+	FinishedUTC string `json:"finished_utc,omitempty"`
 }
 
 // CheckWorkerSession is a pure check inside the caller's authoritative state
@@ -64,6 +72,9 @@ func (s Snapshot) validateWorkerDispatches() error {
 				return fmt.Errorf("worker usage: %w", err)
 			}
 		}
+		if err := d.validateTiming(s.Authority.Schema); err != nil {
+			return err
+		}
 		a, ok := s.AgentRegistry.Sessions[d.SessionID]
 		if !ok || a.Identity.AgentID != d.AgentID || a.Generation != d.Incarnation || seen[d.Correlation.DispatchID] {
 			return errors.New("missing or duplicate worker dispatch enrollment")
@@ -104,6 +115,41 @@ func (s Snapshot) validateWorkerDispatches() error {
 
 	if s.AgentRegistry != nil && s.AgentRegistry.WorkerDispatchCount != uint64(len(seen)) {
 		return errors.New("worker dispatch history is incomplete")
+	}
+	return nil
+}
+
+// validateTiming accepts only a contiguous, nondecreasing prefix of stage
+// timestamps. Missing stamps are unknown evidence, never an implied zero.
+func (d WorkerDispatch) validateTiming(schema int) error {
+	stages := []struct{ name, value string }{
+		{"reserved_utc", d.ReservedUTC},
+		{"sent_utc", d.SentUTC},
+		{"accepted_utc", d.AcceptedUTC},
+		{"reported_utc", d.ReportedUTC},
+		{"finished_utc", d.FinishedUTC},
+	}
+	var last time.Time
+	gap := false
+	for _, st := range stages {
+		if st.value == "" {
+			gap = true
+			continue
+		}
+		if schema < 5 {
+			return errors.New("worker stage timestamps require schema 5")
+		}
+		if gap {
+			return errors.New("worker stage timestamps must be contiguous")
+		}
+		ts, err := time.Parse(time.RFC3339, st.value)
+		if err != nil {
+			return fmt.Errorf("invalid worker %s", st.name)
+		}
+		if !last.IsZero() && ts.Before(last) {
+			return fmt.Errorf("worker %s precedes an earlier stage", st.name)
+		}
+		last = ts
 	}
 	return nil
 }

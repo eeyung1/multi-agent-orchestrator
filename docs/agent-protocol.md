@@ -235,10 +235,16 @@ migration. Configured managed dispatch stays compatible; enrolled dispatch is op
   `worker_blocker`) may carry the same object on the envelope. Fields are input,
   output, cached and reasoning tokens (each optional), a required provenance
   `source`, and an optional cost estimate with amount, currency, pricing basis
-  and as-of date.
+  and as-of date. `WorkerDispatch` also records optional stage timestamps
+  (reserved, sent, accepted, reported, finished), `Task` records
+  `validated_utc`, and `ResultRecord` records the enrolled `dispatch_id`.
 - **Semantics.** A missing field is unknown, never zero; a reported zero is
   kept. Cost exists only with an explicit basis, currency and date. Nothing
-  derives usage or cost from wall time or elapsed ledger entries.
+  derives usage or cost from wall time or elapsed ledger entries. Stage
+  intervals are elapsed time between durable transitions: execution spans
+  acceptance to terminal report and therefore includes pauses. They are not
+  measured CPU or agent work, and a median is reported only over recorded
+  intervals with its sample count.
 - **Migration.** The 4→5 step is additive: no record is rewritten and no value
   is backfilled. It runs under the existing state lock, advances authority by one
   audited revision, and is idempotent on reopen.

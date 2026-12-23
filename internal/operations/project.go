@@ -53,7 +53,7 @@ func project(workspace, repositoryID string, s *state.Snapshot, ledger coordinat
 		if o.ID != key || key == "" {
 			return Snapshot{}, ErrAuthority
 		}
-		view := Objective{ID: o.ID, Description: o.Description, Status: o.Status, Authorized: o.AuthorizedBy != "", ReviewStatus: s.Reviews[key].Status, PlannerProvider: o.PlannerProvider}
+		view := Objective{ID: o.ID, Description: o.Description, Status: o.Status, Authorized: o.AuthorizedBy != "", ReviewStatus: s.Reviews[key].Status, ReviewDecidedAt: s.Reviews[key].DecidedUTC, PlannerProvider: o.PlannerProvider}
 		v.Objectives = append(v.Objectives, view)
 		if o.Status == "ACTIVE" {
 			v.ActiveObjectives = append(v.ActiveObjectives, key)
@@ -145,6 +145,11 @@ func project(workspace, repositoryID string, s *state.Snapshot, ledger coordinat
 			Claim: "UNBOUND", Branch: t.Branch, Worktree: t.Worktree, Blocker: t.Blocker, ValidationStatus: "NOT_RECORDED", Validators: append([]string{}, t.Validation...), ValidatedHead: t.ValidatedHead, ReviewStatus: s.Reviews[t.ObjectiveID].Status, Recovery: "NONE", History: []History{}}
 		p.HumanAction = s.Objectives[t.ObjectiveID].AuthorizedBy == ""
 		p.OwnershipRetained = t.Status == "ASSIGNED" || t.Status == "BLOCKED"
+		p.Timing = StageTiming{ValidatedAt: t.ValidatedUTC}
+		if d := t.WorkerDispatch; d != nil {
+			p.Timing.ReservedAt, p.Timing.SentAt, p.Timing.AcceptedAt = d.ReservedUTC, d.SentUTC, d.AcceptedUTC
+			p.Timing.ReportedAt, p.Timing.FinishedAt = d.ReportedUTC, d.FinishedUTC
+		}
 		if o, ok := ledger.Assignments[key]; ok {
 			p.Claim, p.OperationalStatus = o.Claim, o.State
 		}
@@ -201,7 +206,7 @@ func project(workspace, repositoryID string, s *state.Snapshot, ledger coordinat
 			if !ok || r.ID != t.ResultID || r.TaskID != t.ID || r.ObjectiveID != t.ObjectiveID || r.AssignmentGeneration != t.AssignmentGeneration || r.SessionID != t.SessionID {
 				return Snapshot{}, ErrAuthority
 			}
-			p.Result = &Result{ID: r.ID, Head: r.HeadSHA, RecordedAt: r.RecordedUTC, EvidencePresent: r.Validation != "", Artifacts: append([]string{}, r.Artifacts...), Usage: r.Usage}
+			p.Result = &Result{ID: r.ID, Head: r.HeadSHA, RecordedAt: r.RecordedUTC, EvidencePresent: r.Validation != "", Artifacts: append([]string{}, r.Artifacts...), Usage: r.Usage, DispatchID: r.DispatchID}
 		}
 		for _, h := range t.AssignmentHistory {
 			history := History{Assignment: Assignment{ObjectiveID: t.ObjectiveID, TaskID: t.ID, Generation: h.AssignmentGeneration}, Owner: ownerOf(h.SessionID, h.WorkerDispatch), Attempt: h.Attempt, Branch: h.Branch, Worktree: h.Worktree, Blocker: h.Blocker}

@@ -98,6 +98,7 @@ type Task struct {
 	BaseSHA              string              `json:"base_sha,omitempty"`
 	Blocker              string              `json:"blocker,omitempty"`
 	ValidatedHead        string              `json:"validated_head,omitempty"`
+	ValidatedUTC         string              `json:"validated_utc,omitempty"` // when Go recorded exact-head evidence
 	ValidationEvidence   string              `json:"validation_evidence,omitempty"`
 	AssignmentHistory    []AssignmentHistory `json:"assignment_history,omitempty"`
 }
@@ -108,6 +109,7 @@ type ResultRecord struct {
 	TaskID               string               `json:"task_id"`
 	SessionID            string               `json:"session_id"`
 	AssignmentGeneration uint64               `json:"assignment_generation"`
+	DispatchID           string               `json:"dispatch_id,omitempty"` // enrolled attempt identity
 	Branch               string               `json:"branch"`
 	HeadSHA              string               `json:"head_sha"`
 	Validation           string               `json:"validation"`

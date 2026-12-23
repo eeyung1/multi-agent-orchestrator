@@ -94,8 +94,14 @@ func Collect(in ResultInput) (state.ResultRecord, error) {
 			// never erase evidence that was already recorded.
 			rec.Usage = old.Usage
 		}
-		if err := s.CheckWorkerResult(t, time.Now().UTC()); err != nil {
+		now := time.Now().UTC()
+		if err := s.CheckWorkerResult(t, now); err != nil {
 			return err
+		}
+		if t.WorkerDispatch != nil {
+			// The dispatch identity is the enrolled attempt identity; it links
+			// the collected result to the dispatch/usage history.
+			rec.DispatchID = t.WorkerDispatch.Correlation.DispatchID
 		}
 		s.Results[rec.ID] = rec
 		t.ResultID = rec.ID
@@ -104,10 +110,11 @@ func Collect(in ResultInput) (state.ResultRecord, error) {
 		if t.WorkerDispatch != nil {
 			d := *t.WorkerDispatch
 			d.Phase = "FINISHED"
+			d.FinishedUTC = now.Format(time.RFC3339)
 			t.WorkerDispatch = &d
-			if s.CheckWorkerSession(d, time.Now().UTC(), state.AgentBusy) == nil {
+			if s.CheckWorkerSession(d, now, state.AgentBusy) == nil {
 				a := s.AgentRegistry.Sessions[d.SessionID]
-				a.Status, a.StateReason, a.StateChangedAt = state.AgentReady, "worker_result_validated", time.Now().UTC()
+				a.Status, a.StateReason, a.StateChangedAt = state.AgentReady, "worker_result_validated", now
 				s.AgentRegistry.ObservedAt = a.StateChangedAt
 				s.AgentRegistry.Sessions[d.SessionID] = a
 			}

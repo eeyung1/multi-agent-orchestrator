@@ -97,6 +97,7 @@ func workerEvent(ctx context.Context, workspace string, ref state.AgentRef, e ag
 			if d.Phase != "SENT" {
 				return errors.New("worker acceptance out of order")
 			}
+			next.AcceptedUTC = time.Now().UTC().Format(time.RFC3339)
 			if *e.Work.Accepted {
 				next.Phase = "ACCEPTED"
 			} else {
@@ -108,6 +109,7 @@ func workerEvent(ctx context.Context, workspace string, ref state.AgentRef, e ag
 			}
 			if e.Type != agentprotocol.WorkerProgress {
 				next.Phase = "REPORTED"
+				next.ReportedUTC = time.Now().UTC().Format(time.RFC3339)
 			}
 		default:
 			return errors.New("unsupported worker report")
@@ -147,6 +149,7 @@ func MarkWorkerSent(workspace, objectiveID string, a Result) error {
 		}
 		n := *d
 		n.Phase = "SENT"
+		n.SentUTC = time.Now().UTC().Format(time.RFC3339)
 		t.WorkerDispatch = &n
 		s.Tasks[k] = t
 		return nil
