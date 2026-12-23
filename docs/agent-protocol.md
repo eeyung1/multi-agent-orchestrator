@@ -6,7 +6,7 @@ wire/domain model in `internal/agentprotocol`. Nothing in this package connects,
 enrolls, persists, schedules, supervises, or authenticates an agent.
 
 Phase 2 adds the authoritative internal Go registry in `internal/agentregistry`,
-persisted inside structured state (now schema 5). Existing managed CLI adapters, Planner
+persisted inside structured state (now schema 6). Existing managed CLI adapters, Planner
 configuration, `controller.WorkerContext` and their operational coordination
 lifecycle remain unchanged. Receiving WorkerContext does not enroll a subprocess
 in the registry. Phase 3 adds the separate `internal/agenttransport` library for
@@ -18,7 +18,7 @@ Phase 4 adds a separate local admission/session handler and Unix listener; see
 
 Phase 7 adds a separate local [operational projection](operations.md), versioned
 `orchestrator-operations/v1`. This is an output contract, not an agent wire version,
-role grant, or assignment protocol. It reads schema 5 without initialization,
+role grant, or assignment protocol. It reads schema 6 without initialization,
 migration, expiry or ownership writes. No V1–V4 message behavior, authority schema,
 transport, or fencing semantics changes. Public status/inspection omits claim
 credentials, invitation proofs, environment/configuration secrets and raw validator
@@ -219,10 +219,10 @@ claims, tasks or assignment history. This is checked on both reads and writes
 under the same state authority. Later adapter integration must deliberately bind
 these lifecycles without maintaining competing copies of the same fact.
 
-State schemas 1–4 are migrated to schema 5 under the existing state lock. Migration
+State schemas 1–5 are migrated to schema 6 under the existing state lock. Migration
 preserves ownership/results/history and adds one audited authority revision; it
 does not enroll agents or create registry records. **Stop older controller
-binaries before upgrading.** Fresh older binaries reject schema 5, but already
+binaries before upgrading.** Fresh older binaries reject schema 6, but already
 running older writers cannot be retroactively upgraded. A missing registry with
 durable registry history is rejected rather than interpreted as an empty registry.
 Do not downgrade/edit state to retry. Existing provider configuration needs no
@@ -259,6 +259,25 @@ migration. Configured managed dispatch stays compatible; enrolled dispatch is op
   rollback, the state file must be restored from verified backup.
 - **Old readers.** The schema gate and strict JSON reject V5 (and any usage
   field on a lower protocol version) instead of silently interpreting it.
+
+### Schema 6 effort estimates (decision record)
+
+- **What changed.** Planner tasks may carry an optional `estimate` with p50/p90
+  minutes, a basis and a confidence (`LOW`, `MEDIUM`, `HIGH`). Admitted
+  estimates persist on the task and are projected for status.
+- **Semantics.** Estimates are advisory. They never change acceptance criteria,
+  dispatch eligibility, ownership or a task's status, and no code path kills or
+  truncates a task from an estimate. Status shows a critical-path ETA range and
+  lists open waits separately; unestimated tasks are counted, not treated as
+  free.
+- **Migration.** Additive and locked like earlier steps: no record rewritten,
+  one audited authority revision, idempotent on reopen.
+- **Old readers and rollback.** Older binaries reject schema 6 through the
+  schema gate. Roll back by restoring a verified backup with writers stopped; a
+  downgraded binary alone cannot read schema 6.
+- **Calibration.** Recorded elapsed time is compared with p50/p90 only as
+  evidence: median absolute error and the share within p90 are reported, and
+  the comparison covers only assignments with recorded stage timestamps.
 
 Reads reject unknown/duplicate JSON fields, malformed identities/roles, invalid
 policy/timestamps, missing history, duplicate incarnations, broken supersession
@@ -493,7 +512,7 @@ Schema 3 persists bindings, historical replacements, latest request status,
 digest and adoption evidence inside existing `state.json`; it stores no invitation
 secret or request/proposal content. Locked schema 1/2 migration preserves existing
 ownership/registry data, selects no Planner and adds one audited revision. Stop
-older writers before upgrading; current schema 5 also retains these bindings,
+older writers before upgrading; current schema 6 also retains these bindings,
 and older binaries reject it. Corrupt or missing
 binding state with durable selection history fails closed. A process restart does
 not restore transports or revive a pending request: use fresh admission and human
@@ -558,8 +577,8 @@ ASSIGNED in the existing state resource. Completion atomically records the Go
 result and returns the exact current live worker READY. No replacement session is
 modified. See [lifecycle, crash boundaries and recovery](enrolled-workers.md).
 
-Schemas 1–4 migrate under the existing lock to schema 5, preserving tasks,
+Schemas 1–5 migrate under the existing lock to schema 6, preserving tasks,
 claims, results, enrolled identity and Planner evidence. Migration invents no
 worker dispatch or role assignment. Stop all older writers before upgrading;
-older binaries reject schema 5. Transports are process-local and never restored
+older binaries reject schema 6. Transports are process-local and never restored
 from durable dispatch records.

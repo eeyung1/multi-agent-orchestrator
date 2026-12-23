@@ -42,7 +42,7 @@ approved task. Provider names are informational.
 Phase 1 supplies provider-neutral identity/envelope types in `internal/agentprotocol`.
 Phase 2 adds `internal/agentregistry`: authoritative internal Go admission, session
 incarnation fencing, role decisions, deterministic liveness and eligibility queries,
-persisted in structured state (now schema 5, with locked v1–v4 migration). See the
+persisted in structured state (now schema 6, with locked v1–v5 migration). See the
 [focused protocol/registry contract](docs/agent-protocol.md). These are internal
 foundations, not external attachment. Existing managed adapters, worker context,
 configuration and dispatch remain unchanged and do not automatically enroll agents

@@ -35,13 +35,33 @@ type Snapshot struct {
 	Limitations       []string    `json:"limitations"`
 }
 type Objective struct {
-	ID              string `json:"id"`
-	Description     string `json:"description"`
-	Status          string `json:"authoritative_status"`
-	Authorized      bool   `json:"human_authorized"`
-	ReviewStatus    string `json:"review_status"`
-	ReviewDecidedAt string `json:"review_decided_at,omitempty"`
-	PlannerProvider string `json:"managed_planner_provider,omitempty"`
+	ID              string    `json:"id"`
+	Description     string    `json:"description"`
+	Status          string    `json:"authoritative_status"`
+	Authorized      bool      `json:"human_authorized"`
+	ReviewStatus    string    `json:"review_status"`
+	ReviewDecidedAt string    `json:"review_decided_at,omitempty"`
+	PlannerProvider string    `json:"managed_planner_provider,omitempty"`
+	ETA             *ETARange `json:"eta,omitempty"`
+}
+
+// ETARange is advisory. It is a critical-path range from Planner estimates and
+// ignores worker-limit queueing; open waits are shown separately, never hidden
+// inside the number.
+type ETARange struct {
+	P50Minutes  int      `json:"p50_minutes"`
+	P90Minutes  int      `json:"p90_minutes"`
+	OpenWaits   []string `json:"open_waits"`
+	Unestimated int      `json:"unestimated_tasks"`
+	Basis       string   `json:"basis"`
+}
+
+// Effort is a planner-supplied advisory range exposed for display.
+type Effort struct {
+	P50Minutes int    `json:"p50_minutes"`
+	P90Minutes int    `json:"p90_minutes"`
+	Basis      string `json:"basis,omitempty"`
+	Confidence string `json:"confidence,omitempty"`
 }
 type Assignment struct {
 	ObjectiveID string `json:"objective_id"`
@@ -152,6 +172,7 @@ type Task struct {
 	History              []History                 `json:"assignment_history"`
 	Result               *Result                   `json:"result"`
 	Timing               StageTiming               `json:"timing"`
+	Estimate             *Effort                   `json:"estimate,omitempty"`
 }
 type Counts struct {
 	ActiveAssignments int  `json:"active_assignments"`

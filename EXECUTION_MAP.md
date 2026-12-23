@@ -234,7 +234,7 @@ limitations: <none | ...>
 | 14 | Done | optimization/batch-2 | -short skips: controller 190s -> 66s, full suite unchanged |
 | 16 | Not started | - | - |
 | 14 | Not started | - | - |
-| 15 | Not started | - | - |
+| 15 | Done | optimization/batch-5 | PR: advisory p50/p90 estimates persisted (schema 6), critical-path ETA range + open waits in status, calibration error in metrics; no acceptance change |
 | 13 | Optional | - | - |
 | 22 | Not started | - | - |
 | 23 | Not started | - | - |

@@ -68,6 +68,29 @@ func RegistryDecision(value string) error {
 	return nil
 }
 
+// validateEstimates rejects partial or out-of-range advisory estimates. They
+// are optional, but once present they must be schema 6 and well-formed.
+func (s Snapshot) validateEstimates() error {
+	for id, t := range s.Tasks {
+		if t.EstimateP50Minutes == 0 && t.EstimateP90Minutes == 0 && t.EstimateBasis == "" && t.EstimateConfidence == "" {
+			continue
+		}
+		if s.Authority.Schema < 6 {
+			return fmt.Errorf("task %s estimate requires schema 6", id)
+		}
+		if t.EstimateP90Minutes <= 0 || t.EstimateP50Minutes < 0 || t.EstimateP50Minutes > t.EstimateP90Minutes || t.EstimateP90Minutes > 60*24*30 {
+			return fmt.Errorf("task %s has an invalid estimate range", id)
+		}
+		if len(t.EstimateBasis) == 0 || len(t.EstimateBasis) > 512 {
+			return fmt.Errorf("task %s has an invalid estimate basis", id)
+		}
+		if t.EstimateConfidence != "LOW" && t.EstimateConfidence != "MEDIUM" && t.EstimateConfidence != "HIGH" {
+			return fmt.Errorf("task %s has an invalid estimate confidence", id)
+		}
+	}
+	return nil
+}
+
 // validateRecordedUsage accepts usage only from schema 5 and only when it is
 // well-formed provider-reported data. Absent usage is unknown, never zero.
 func (s Snapshot) validateRecordedUsage() error {
@@ -104,6 +127,9 @@ func (s Snapshot) validateRecordedUsage() error {
 }
 
 func (s Snapshot) validateAgentRegistry() error {
+	if err := s.validateEstimates(); err != nil {
+		return err
+	}
 	if err := s.validateRecordedUsage(); err != nil {
 		return err
 	}

@@ -2,6 +2,7 @@ package operations
 
 import (
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 
@@ -146,6 +147,9 @@ func project(workspace, repositoryID string, s *state.Snapshot, ledger coordinat
 		p.HumanAction = s.Objectives[t.ObjectiveID].AuthorizedBy == ""
 		p.OwnershipRetained = t.Status == "ASSIGNED" || t.Status == "BLOCKED"
 		p.Timing = StageTiming{ValidatedAt: t.ValidatedUTC}
+		if t.EstimateP90Minutes > 0 {
+			p.Estimate = &Effort{P50Minutes: t.EstimateP50Minutes, P90Minutes: t.EstimateP90Minutes, Basis: t.EstimateBasis, Confidence: t.EstimateConfidence}
+		}
 		if d := t.WorkerDispatch; d != nil {
 			p.Timing.ReservedAt, p.Timing.PreparedAt, p.Timing.SentAt = d.ReservedUTC, d.PreparedUTC, d.SentUTC
 			p.Timing.AcceptedAt, p.Timing.ReportedAt, p.Timing.FinishedAt = d.AcceptedUTC, d.ReportedUTC, d.FinishedUTC
@@ -232,6 +236,9 @@ func project(workspace, repositoryID string, s *state.Snapshot, ledger coordinat
 		sort.Strings(p.Dependencies)
 		v.Tasks = append(v.Tasks, p)
 	}
+	for i := range v.Objectives {
+		v.Objectives[i].ETA = etaRange(s, v.Objectives[i])
+	}
 	start := len(s.Events) - 20
 	if start < 0 {
 		start = 0
@@ -281,6 +288,87 @@ func project(workspace, repositoryID string, s *state.Snapshot, ledger coordinat
 }
 
 func assignmentKey(a Assignment) string { return a.ObjectiveID + "::" + a.TaskID }
+
+// etaRange is a lower bound: the longest estimated dependency path over
+// incomplete tasks. Worker-limit queueing is not modelled and open waits are
+// listed separately so a range never hides a decision.
+func etaRange(s *state.Snapshot, o Objective) *ETARange {
+	tasks := map[string]state.Task{}
+	hasEstimate := false
+	unestimated := 0
+	for _, t := range s.Tasks {
+		if t.ObjectiveID != o.ID {
+			continue
+		}
+		tasks[t.ID] = t
+		if t.Status == "COMPLETE" {
+			continue
+		}
+		if t.EstimateP90Minutes > 0 {
+			hasEstimate = true
+		} else {
+			unestimated++
+		}
+	}
+	if !hasEstimate {
+		return nil
+	}
+	memo := map[string][2]int{}
+	visiting := map[string]bool{}
+	var path func(string) [2]int
+	path = func(id string) [2]int {
+		if v, ok := memo[id]; ok {
+			return v
+		}
+		if visiting[id] {
+			return [2]int{}
+		}
+		visiting[id] = true
+		defer delete(visiting, id)
+		t := tasks[id]
+		var best [2]int
+		for _, dep := range t.DependsOn {
+			d := path(dep)
+			if d[0] > best[0] {
+				best[0] = d[0]
+			}
+			if d[1] > best[1] {
+				best[1] = d[1]
+			}
+		}
+		v := [2]int{t.EstimateP50Minutes + best[0], t.EstimateP90Minutes + best[1]}
+		memo[id] = v
+		return v
+	}
+	var max [2]int
+	for id, t := range tasks {
+		if t.Status == "COMPLETE" {
+			continue
+		}
+		p := path(id)
+		if p[0] > max[0] {
+			max[0] = p[0]
+		}
+		if p[1] > max[1] {
+			max[1] = p[1]
+		}
+	}
+	waits := []string{}
+	for _, t := range tasks {
+		if t.Status == "BLOCKED" {
+			waits = append(waits, fmt.Sprintf("task %s is BLOCKED: %s", t.ID, t.Blocker))
+		}
+	}
+	if !o.Authorized {
+		waits = append(waits, "objective has no recorded human authorization")
+	}
+	if o.ReviewStatus == "AWAITING_REVIEW" {
+		waits = append(waits, "objective is awaiting review")
+	}
+	sort.Strings(waits)
+	return &ETARange{P50Minutes: max[0], P90Minutes: max[1], OpenWaits: waits, Unestimated: unestimated, Basis: "critical path over Planner p50/p90 estimates; advisory, ignores worker-limit queueing"}
+}
+
 func ownerOf(session string, d *state.WorkerDispatch) Owner {
 	o := Owner{Mode: "managed", OperationalSession: session}
 	if d != nil {
