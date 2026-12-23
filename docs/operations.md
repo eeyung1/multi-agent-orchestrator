@@ -159,6 +159,33 @@ does not migrate or repair state. A malformed backlog row becomes an explicit
 diagnostic rather than a fatal error; malformed authority or operational rows
 still fail closed.
 
+## Lock inspection and recovery
+
+Locks live in the primary checkout: `.orchestrator-state-lock` and
+`.agent-coordination-lock`. A crashed holder leaves the directory behind; age is
+never a reason to remove it.
+
+Read-only inspection prints the holder metadata (acquisition ID, host, PID,
+operation and time) or `holder_metadata_known: false` for a legacy lock:
+
+```bash
+go run ./cmd/orchestrator --lock-inspect --lock-path ~/Projects/project/.orchestrator-state-lock
+```
+
+Recovery requires all of: every writer stopped (Planner, workers, controller),
+the exact acquisition ID from inspection, the holder on this host, and its
+process no longer alive:
+
+```bash
+go run ./cmd/orchestrator --unlock \
+  --lock-path ~/Projects/project/.orchestrator-state-lock \
+  --expected-acquisition <acquisition-id> --writers-stopped
+```
+
+Legacy locks without metadata are refused. Manually verify that no writer runs,
+then remove the directory yourself. Removing a lock never transfers a task or a
+claim.
+
 ## JSON and watch
 
 JSON has explicit `version: orchestrator-operations/v1`, state schema/protocol,

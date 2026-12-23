@@ -217,13 +217,13 @@ limitations: <none | ...>
 | Item | Status | Owner | Evidence |
 |---|---|---|---|
 | Bootstrap | Not started | - | - |
-| 17 | Not started | - | - |
-| 1 | Not started | - | - |
-| 2 | Not started | - | - |
+| 17 | Done | optimization/execution | PR #49: handoff.go + handoff_test.go |
+| 1 | Done | optimization/execution | PR #49: keyed Ref literals; vet clean |
+| 2 | Done | optimization/execution | PR #49: gofmt + CI checks |
 | 6 | Not started | - | - |
-| 3 | Not started | - | - |
-| 4 | Not started | - | - |
-| 5 | Not started | - | - |
+| 3 | Done | optimization/execution | PR #49: holder metadata, Recover, CLI, tests |
+| 4 | Done | optimization/execution | PR #49: 0700/0600 + tests |
+| 5 | Done | optimization/execution | PR #49: fsutil.AtomicWrite + tests |
 | 19 | Not started | - | - |
 | 18 | Not started | - | - |
 | 21 | Not started | - | - |

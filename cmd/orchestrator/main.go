@@ -14,6 +14,7 @@ import (
 	"github.com/eeyung1/multi-agent-orchestrator/internal/coordination"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/enrollment"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/execution"
+	"github.com/eeyung1/multi-agent-orchestrator/internal/locking"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/objective"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/review"
 	runflow "github.com/eeyung1/multi-agent-orchestrator/internal/run"
@@ -33,6 +34,13 @@ func main() {
 	var assignmentGeneration uint64
 	var artifacts, blockers, limitations stringList
 	var enrollmentDisposition, enrollmentProvenance string
+	var lockPath, expectedAcquisition string
+	var lockInspect, unlock, writersStopped bool
+	flag.StringVar(&lockPath, "lock-path", "", "lock directory for --lock-inspect/--unlock")
+	flag.BoolVar(&lockInspect, "lock-inspect", false, "read-only lock holder report")
+	flag.BoolVar(&unlock, "unlock", false, "recover a stale lock (requires --lock-path, --expected-acquisition, --writers-stopped)")
+	flag.StringVar(&expectedAcquisition, "expected-acquisition", "", "exact acquisition ID reported by --lock-inspect")
+	flag.BoolVar(&writersStopped, "writers-stopped", false, "human confirms no writer can hold the lock")
 	flag.StringVar(&workspace, "workspace", ".", "target project workspace")
 	flag.StringVar(&agent, "agent", "", "agent identity prefix")
 	flag.StringVar(&role, "role", "coding-agent", "agent role")
@@ -79,6 +87,39 @@ func main() {
 	flag.StringVar(&reviewDecision, "review-decision", "", "review decision: APPROVED or CHANGES_REQUESTED")
 	flag.StringVar(&reviewActor, "review-actor", "", "human review authority")
 	flag.Parse()
+
+	if lockInspect {
+		if lockPath == "" {
+			fail(fmt.Errorf("--lock-path is required"))
+		}
+		h, known, err := locking.Inspect(lockPath)
+		if err != nil {
+			fail(err)
+		}
+		report := struct {
+			Path   string          `json:"path"`
+			Known  bool            `json:"holder_metadata_known"`
+			Holder *locking.Holder `json:"holder,omitempty"`
+		}{Path: lockPath, Known: known}
+		if known {
+			report.Holder = &h
+		}
+		b, _ := json.MarshalIndent(report, "", "  ")
+		fmt.Println(string(b))
+		return
+	}
+	if unlock {
+		if lockPath == "" || expectedAcquisition == "" {
+			fail(fmt.Errorf("--unlock requires --lock-path and --expected-acquisition from --lock-inspect"))
+		}
+		h, err := locking.Recover(lockPath, expectedAcquisition, writersStopped)
+		if err != nil {
+			fail(err)
+		}
+		b, _ := json.MarshalIndent(h, "", "  ")
+		fmt.Println(string(b))
+		return
+	}
 
 	primary, err := filepath.Abs(workspace)
 	if err != nil {
