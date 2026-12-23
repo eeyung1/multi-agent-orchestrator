@@ -30,6 +30,7 @@ var ErrOwnership = errors.New("lock ownership changed")
 var ErrUnsafeRecovery = errors.New("lock recovery refused")
 
 const holderFile = "holder.json"
+const acquireTimeout = 5 * time.Second
 
 // Holder is private lock metadata. Command arguments are never recorded.
 type Holder struct {
@@ -76,7 +77,7 @@ func Acquire(path string) (func(), error) {
 // between directory creation and metadata publication leaves a legacy-style
 // lock that Inspect reports as unknown and Recover refuses.
 func AcquireFor(path, operation string) (*Lock, error) {
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(acquireTimeout)
 	for {
 		err := os.Mkdir(path, 0o700)
 		if err == nil {
