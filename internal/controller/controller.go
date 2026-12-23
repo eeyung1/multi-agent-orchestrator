@@ -70,6 +70,8 @@ type WorkerContext struct {
 	Instructions []recon.File         `json:"repository_instructions"`
 	Dependencies []state.ResultRecord `json:"prerequisite_results,omitempty"`
 	Feedback     string               `json:"previous_attempt_feedback,omitempty"`
+	// Budget is advisory measurement, never authority over the task.
+	Budget *BudgetAdvisory `json:"budget_advisory,omitempty"`
 }
 
 func Admit(workspace string, plan objective.Plan, c Config, r recon.Report, human string) error {
@@ -450,6 +452,9 @@ func execute(ctx context.Context, primary string, plan objective.Plan, a schedul
 		if t.ResultID != "" {
 			wc.Dependencies = append(wc.Dependencies, s.Results[t.ResultID])
 		}
+	}
+	if t, ok := s.Tasks[plan.ID+"::"+a.Task.ID]; ok {
+		wc.Budget = advisoryLease(s, t)
 	}
 	b, _ := json.Marshal(wc)
 	args := make([]string, len(w.Args))

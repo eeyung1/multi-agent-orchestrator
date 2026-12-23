@@ -518,6 +518,11 @@ Go-selected worktree/branch, relevant project instructions, and bounded executio
 rules. Changes are left uncommitted for Go's owned-path check and commit. A
 terminal report or rejection is a declaration that all task writers have stopped
 and relinquished write access. This is a local trust contract, not OS enforcement.
+`worker_result` and `worker_blocker` may also carry an optional `usage` object:
+reported token counts, provenance, and an optional cost with its basis. Missing
+metrics are unknown, never zero. The controller may include a p90-derived
+advisory budget in WorkerContext; it is measurement only and never changes
+dispatch, acceptance or validation.
 
 Only Go sends assignments; agents cannot send role grants or assignments.
 Acceptance is required before progress/blocker/result. Duplicate acceptance,
