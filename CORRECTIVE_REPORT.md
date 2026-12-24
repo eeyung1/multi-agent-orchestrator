@@ -1,7 +1,9 @@
 # Corrective Round 1 — Consolidated Report
 
 **Branch:** `corrective/integration-1` (based on `optimization/batch-6` + cherry-picked `010f434` for the #51 lock fix)
+**PR:** [#55](https://github.com/eeyung1/multi-agent-orchestrator/pull/55)
 **Target:** `main` via one reviewed PR
+**Final commit:** `2cd6440bcca80798b8cc99edd767e8ea3e8c454c`
 **Auditor:** Agnes-3.0-flash, Sapiens AI
 **Date:** 24 December 2026
 **Verdict:** READY FOR OWNER REVIEW
@@ -395,10 +397,11 @@ avoids reapplying overlapping changes.
 1. **Open the corrective PR:**
    ```sh
    git push -u origin corrective/integration-1
-   gh pr create --title "Corrective round 1: consolidate optimization PRs #49-#54 with audit fixes" \
-     --body "See CORRECTIVE_REPORT.md" \
-     corrective/integration-1...main
+   gh pr create -B main -H corrective/integration-1 \
+     -t "Corrective round 1: consolidate optimization PRs #49-#54 with audit fixes" \
+     -F CORRECTIVE_REPORT.md
    ```
+   PR #55 is open: https://github.com/eeyung1/multi-agent-orchestrator/pull/55
 
 2. **CI runs on the PR** (pull_request trigger). All Go checks must pass.
 
