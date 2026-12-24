@@ -81,8 +81,15 @@ func RecordValidation(in ResultInput) error {
 		if head != in.ValidatedHead {
 			return errors.New("head changed after validation")
 		}
+		previous := t.ValidatedHead
 		t.ValidatedHead = head
 		t.ValidationEvidence = in.Validation
+		if in.ValidationDurationMS > 0 {
+			t.ValidationDurationMS = in.ValidationDurationMS
+		}
+		if t.ValidatedUTC == "" || previous != head {
+			t.ValidatedUTC = time.Now().UTC().Format(time.RFC3339)
+		}
 		s.Tasks[in.ObjectiveID+"::"+in.TaskID] = t
 		return nil
 	})

@@ -48,6 +48,8 @@ func workerStore(workspace string) (*state.Store, error) {
 
 // WorkerEvent is an internal authoritative handler. The transport's private Ref
 // and persisted task dispatch must BOTH match. Agent fields cannot create state.
+// WorkerEvent is a compatibility wrapper rooted at the process lifetime. New
+// callers that need cancellation or bounded waiting must use WorkerEventContext.
 func WorkerEvent(workspace string, ref state.AgentRef, e agentprotocol.Envelope) error {
 	return workerEvent(context.Background(), workspace, ref, e)
 }
@@ -95,6 +97,7 @@ func workerEvent(ctx context.Context, workspace string, ref state.AgentRef, e ag
 			if d.Phase != "SENT" {
 				return errors.New("worker acceptance out of order")
 			}
+			next.AcceptedUTC = time.Now().UTC().Format(time.RFC3339)
 			if *e.Work.Accepted {
 				next.Phase = "ACCEPTED"
 			} else {
@@ -106,6 +109,7 @@ func workerEvent(ctx context.Context, workspace string, ref state.AgentRef, e ag
 			}
 			if e.Type != agentprotocol.WorkerProgress {
 				next.Phase = "REPORTED"
+				next.ReportedUTC = time.Now().UTC().Format(time.RFC3339)
 			}
 		default:
 			return errors.New("unsupported worker report")
@@ -117,6 +121,12 @@ func workerEvent(ctx context.Context, workspace string, ref state.AgentRef, e ag
 		}
 		next.Detail = e.Work.Detail
 		next.LastMessage = e.Type
+		if e.Usage != nil {
+			// One terminal report describes the whole attempt. Copy so the
+			// stored record cannot change with the caller's envelope.
+			usage := *e.Usage
+			next.Usage = &usage
+		}
 		t.WorkerDispatch = &next
 		s.Tasks[k] = t
 		return nil
@@ -139,6 +149,7 @@ func MarkWorkerSent(workspace, objectiveID string, a Result) error {
 		}
 		n := *d
 		n.Phase = "SENT"
+		n.SentUTC = time.Now().UTC().Format(time.RFC3339)
 		t.WorkerDispatch = &n
 		s.Tasks[k] = t
 		return nil

@@ -36,6 +36,11 @@ type Request struct {
 type Result struct {
 	ExitCode int
 	Output   string
+	// StartedAt/FinishedAt/Duration are measured by Go around the supervised
+	// process or operation. They are absent (zero) only if no run occurred.
+	StartedAt  time.Time
+	FinishedAt time.Time
+	Duration   time.Duration
 }
 
 func Run(req Request) (Result, error) { return run(req, nil) }
@@ -50,7 +55,19 @@ func Supervise(req Request, operation func(context.Context) error) (Result, erro
 	req.Command = Command{Program: "enrolled-worker-exchange"}
 	return run(req, operation)
 }
+
+// run measures wall time around every return path so callers can record what Go
+// actually observed, separately from time reported by an agent.
 func run(req Request, operation func(context.Context) error) (Result, error) {
+	start := time.Now()
+	result, err := runInner(req, operation)
+	result.StartedAt = start
+	result.FinishedAt = time.Now()
+	result.Duration = result.FinishedAt.Sub(result.StartedAt)
+	return result, err
+}
+
+func runInner(req Request, operation func(context.Context) error) (Result, error) {
 	if strings.TrimSpace(req.SessionID) == "" {
 		return Result{}, fmt.Errorf("session is required")
 	}
@@ -77,6 +94,8 @@ func run(req Request, operation func(context.Context) error) (Result, error) {
 	}
 	parent := req.Context
 	if parent == nil {
+		// Deliberate root: CLI callers that need cancellation or a deadline must
+		// pass Request.Context. Timeout still bounds the run.
 		parent = context.Background()
 	}
 	ctx, cancel := context.WithTimeout(parent, req.Timeout)

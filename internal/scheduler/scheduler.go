@@ -143,7 +143,7 @@ func Acquire(req Request) (Result, error) {
 			st.Token = token
 			st.BaseSHA = req.Base
 			if req.Worker != nil {
-				st.WorkerDispatch = &state.WorkerDispatch{AgentID: req.Worker.AgentID, SessionID: req.Worker.SessionID, Incarnation: req.Worker.Generation, Phase: "RESERVED", Correlation: agentprotocol.WorkerCorrelation{ObjectiveID: req.Plan.ID, TaskID: candidate.ID, Generation: st.AssignmentGeneration, DispatchID: "dispatch-" + dispatchNonce[len("claim-"):]}}
+				st.WorkerDispatch = &state.WorkerDispatch{AgentID: req.Worker.AgentID, SessionID: req.Worker.SessionID, Incarnation: req.Worker.Generation, Phase: "RESERVED", ReservedUTC: time.Now().UTC().Format(time.RFC3339), Correlation: agentprotocol.WorkerCorrelation{ObjectiveID: req.Plan.ID, TaskID: candidate.ID, Generation: st.AssignmentGeneration, DispatchID: "dispatch-" + dispatchNonce[len("claim-"):]}}
 			}
 			attempt = st.Attempt
 			generation = st.AssignmentGeneration
@@ -204,6 +204,11 @@ func Acquire(req Request) (Result, error) {
 		st.SessionID = started.SessionID
 		st.Branch = started.Branch
 		st.Worktree = started.Worktree
+		if st.WorkerDispatch != nil {
+			d := *st.WorkerDispatch
+			d.PreparedUTC = time.Now().UTC().Format(time.RFC3339)
+			st.WorkerDispatch = &d
+		}
 		s.Tasks[taskKey(req.Plan.ID, selected.ID)] = st
 		return nil
 	}); err != nil {
@@ -353,9 +358,21 @@ func randomToken() (string, error) {
 }
 
 func newTask(objectiveID string, t objective.Task) state.Task {
-	return state.Task{ID: t.ID, ObjectiveID: objectiveID, Feature: t.Feature, Scope: t.Scope, DependsOn: append([]string(nil), t.DependsOn...), Priority: t.Priority, Description: t.Description, AcceptanceCriteria: t.AcceptanceCriteria, Validation: t.Validation, Capability: t.Capability, Status: "PENDING"}
+	task := state.Task{ID: t.ID, ObjectiveID: objectiveID, Feature: t.Feature, Scope: t.Scope, DependsOn: append([]string(nil), t.DependsOn...), Priority: t.Priority, Description: t.Description, AcceptanceCriteria: t.AcceptanceCriteria, Validation: t.Validation, Capability: t.Capability, Status: "PENDING"}
+	if e := t.Estimate; e != nil {
+		task.EstimateP50Minutes, task.EstimateP90Minutes = e.P50Minutes, e.P90Minutes
+		task.EstimateBasis, task.EstimateConfidence = e.Basis, e.Confidence
+	}
+	return task
 }
 func sameDefinition(old state.Task, t objective.Task) bool {
+	if old.EstimateP50Minutes != 0 || old.EstimateP90Minutes != 0 {
+		if t.Estimate == nil || old.EstimateP50Minutes != t.Estimate.P50Minutes || old.EstimateP90Minutes != t.Estimate.P90Minutes {
+			return false
+		}
+	} else if t.Estimate != nil {
+		return false
+	}
 	return old.Feature == t.Feature && old.Scope == t.Scope && old.Priority == t.Priority && strings.Join(old.DependsOn, "\x00") == strings.Join(t.DependsOn, "\x00") && old.Description == t.Description && reflect.DeepEqual(old.AcceptanceCriteria, t.AcceptanceCriteria) && reflect.DeepEqual(old.Validation, t.Validation) && old.Capability == t.Capability
 }
 

@@ -145,6 +145,7 @@ func writeWorkerResult(w agentprotocol.WorkerMessage) error {
 // The barrier is released ONLY after all three actual IPC clients accepted their
 // distinct assignments. A serialized dispatcher cannot pass this test.
 func TestEnrolledWorkersParallelAcceptance(t *testing.T) {
+	slowIntegration(t)
 	ended := make(chan string, 16)
 	f := enrolledFixtureConfigured(t, 3, func(c *agentattachment.Config) {
 		c.SessionEnded = func(ref agentregistry.Ref, err error) { ended <- fmt.Sprintf("%s: %v", ref.SessionID, err) }
@@ -291,6 +292,7 @@ func TestEnrolledWorkersParallelAcceptance(t *testing.T) {
 }
 
 func TestEnrolledWorkerFailuresPreserveRecovery(t *testing.T) {
+	slowIntegration(t)
 	for _, mode := range []string{"reject", "blocker", "disconnect-before", "disconnect-during", "supersede", "wrong-generation", "wrong-dispatch", "unowned", "validation", "preparation"} {
 		t.Run(mode, func(t *testing.T) {
 			f := enrolledFixture(t, 1)
@@ -964,6 +966,7 @@ func TestEnrolledSendFailureBlocksDurableAssignment(t *testing.T) {
 }
 
 func TestEnrolledWorkerReusedOnlyAfterValidatedCompletion(t *testing.T) {
+	slowIntegration(t)
 	f := enrolledFixture(t, 1)
 	f.config.MaxWorkers = 1
 	p := admit(t, f.workspace, f.config, task("first"), task("second", "first"), task("third"))

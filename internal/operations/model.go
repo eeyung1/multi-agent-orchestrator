@@ -35,12 +35,33 @@ type Snapshot struct {
 	Limitations       []string    `json:"limitations"`
 }
 type Objective struct {
-	ID              string `json:"id"`
-	Description     string `json:"description"`
-	Status          string `json:"authoritative_status"`
-	Authorized      bool   `json:"human_authorized"`
-	ReviewStatus    string `json:"review_status"`
-	PlannerProvider string `json:"managed_planner_provider,omitempty"`
+	ID              string    `json:"id"`
+	Description     string    `json:"description"`
+	Status          string    `json:"authoritative_status"`
+	Authorized      bool      `json:"human_authorized"`
+	ReviewStatus    string    `json:"review_status"`
+	ReviewDecidedAt string    `json:"review_decided_at,omitempty"`
+	PlannerProvider string    `json:"managed_planner_provider,omitempty"`
+	ETA             *ETARange `json:"eta,omitempty"`
+}
+
+// ETARange is advisory. It is a critical-path range from Planner estimates and
+// ignores worker-limit queueing; open waits are shown separately, never hidden
+// inside the number.
+type ETARange struct {
+	P50Minutes  int      `json:"p50_minutes"`
+	P90Minutes  int      `json:"p90_minutes"`
+	OpenWaits   []string `json:"open_waits"`
+	Unestimated int      `json:"unestimated_tasks"`
+	Basis       string   `json:"basis"`
+}
+
+// Effort is a planner-supplied advisory range exposed for display.
+type Effort struct {
+	P50Minutes int    `json:"p50_minutes"`
+	P90Minutes int    `json:"p90_minutes"`
+	Basis      string `json:"basis,omitempty"`
+	Confidence string `json:"confidence,omitempty"`
 }
 type Assignment struct {
 	ObjectiveID string `json:"objective_id"`
@@ -103,38 +124,55 @@ type History struct {
 	DispatchPhase string     `json:"dispatch_phase,omitempty"`
 }
 type Result struct {
-	ID              string   `json:"id"`
-	Head            string   `json:"head"`
-	RecordedAt      string   `json:"recorded_at"`
-	EvidencePresent bool     `json:"validation_evidence_present"`
-	Artifacts       []string `json:"artifacts"`
+	ID              string               `json:"id"`
+	Head            string               `json:"head"`
+	RecordedAt      string               `json:"recorded_at"`
+	EvidencePresent bool                 `json:"validation_evidence_present"`
+	Artifacts       []string             `json:"artifacts"`
+	Usage           *agentprotocol.Usage `json:"usage"`
+	DispatchID      string               `json:"dispatch_id,omitempty"`
+}
+
+// StageTiming is recorded evidence only. An empty field is unknown, not zero;
+// intervals that span a pause are elapsed time, not measured work.
+type StageTiming struct {
+	ReservedAt  string `json:"reserved_at,omitempty"`
+	PreparedAt  string `json:"prepared_at,omitempty"`
+	SentAt      string `json:"sent_at,omitempty"`
+	AcceptedAt  string `json:"accepted_at,omitempty"`
+	ReportedAt  string `json:"reported_at,omitempty"`
+	FinishedAt  string `json:"finished_at,omitempty"`
+	ValidatedAt string `json:"validated_at,omitempty"`
 }
 type Task struct {
-	Assignment        Assignment                `json:"assignment"`
-	Description       string                    `json:"description"`
-	Scope             string                    `json:"scope"`
-	Dependencies      []string                  `json:"dependencies"`
-	Capability        string                    `json:"required_capability"`
-	Status            string                    `json:"authoritative_status"`
-	Owner             *Owner                    `json:"owner"`
-	OwnershipRetained bool                      `json:"ownership_retained"`
-	Attempt           uint64                    `json:"attempt"`
-	OperationalStatus string                    `json:"operational_status"`
-	Claim             string                    `json:"claim_status"` // status only, never private claim material
-	Branch            string                    `json:"branch"`
-	Worktree          string                    `json:"worktree"`
-	DispatchPhase     string                    `json:"dispatch_phase"`
-	LastMessage       agentprotocol.MessageType `json:"last_worker_message,omitempty"`
-	Progress          string                    `json:"agent_report_summary"`
-	Blocker           string                    `json:"go_blocker"`
-	ValidationStatus  string                    `json:"validation_status"`
-	Validators        []string                  `json:"validators"`
-	ValidatedHead     string                    `json:"validated_head"`
-	ReviewStatus      string                    `json:"review_status"`
-	Recovery          string                    `json:"recovery"`
-	HumanAction       bool                      `json:"requires_human_action"`
-	History           []History                 `json:"assignment_history"`
-	Result            *Result                   `json:"result"`
+	Assignment           Assignment                `json:"assignment"`
+	Description          string                    `json:"description"`
+	Scope                string                    `json:"scope"`
+	Dependencies         []string                  `json:"dependencies"`
+	Capability           string                    `json:"required_capability"`
+	Status               string                    `json:"authoritative_status"`
+	Owner                *Owner                    `json:"owner"`
+	OwnershipRetained    bool                      `json:"ownership_retained"`
+	Attempt              uint64                    `json:"attempt"`
+	OperationalStatus    string                    `json:"operational_status"`
+	Claim                string                    `json:"claim_status"` // status only, never private claim material
+	Branch               string                    `json:"branch"`
+	Worktree             string                    `json:"worktree"`
+	DispatchPhase        string                    `json:"dispatch_phase"`
+	LastMessage          agentprotocol.MessageType `json:"last_worker_message,omitempty"`
+	Progress             string                    `json:"agent_report_summary"`
+	Blocker              string                    `json:"go_blocker"`
+	ValidationStatus     string                    `json:"validation_status"`
+	Validators           []string                  `json:"validators"`
+	ValidatedHead        string                    `json:"validated_head"`
+	ValidationMeasuredMS int64                     `json:"validation_measured_ms,omitempty"`
+	ReviewStatus         string                    `json:"review_status"`
+	Recovery             string                    `json:"recovery"`
+	HumanAction          bool                      `json:"requires_human_action"`
+	History              []History                 `json:"assignment_history"`
+	Result               *Result                   `json:"result"`
+	Timing               StageTiming               `json:"timing"`
+	Estimate             *Effort                   `json:"estimate,omitempty"`
 }
 type Counts struct {
 	ActiveAssignments int  `json:"active_assignments"`
