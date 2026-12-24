@@ -46,6 +46,7 @@ func uniqueValue(d *json.Decoder, depth int, target reflect.Type) error {
 		target = target.Elem()
 	}
 	keys := map[string]bool{}
+	usedFields := map[string]bool{} // struct fields claimed (case-insensitive)
 	for d.More() {
 		var child reflect.Type
 		if delim == '{' {
@@ -63,17 +64,26 @@ func uniqueValue(d *json.Decoder, depth int, target reflect.Type) error {
 				child = target.Elem()
 			} else if target != nil && target.Kind() == reflect.Struct {
 				fields := fieldsOf(target)
+				var matched *jsonField
 				if field, ok := fields.exact[name]; ok {
-					name, child = field.name, field.typ
+					matched = &field
 				} else {
 					// Preserve EqualFold semantics for non-ASCII or differently
 					// cased keys, matching the first declared field.
-					for _, field := range fields.list {
-						if strings.EqualFold(name, field.name) {
-							name, child = field.name, field.typ
+					for i := range fields.list {
+						if strings.EqualFold(name, fields.list[i].name) {
+							matched = &fields.list[i]
 							break
 						}
 					}
+				}
+				if matched != nil {
+					name, child = matched.name, matched.typ
+					lower := strings.ToLower(matched.name)
+					if usedFields[lower] {
+						return errors.New("duplicate JSON object key")
+					}
+					usedFields[lower] = true
 				}
 			}
 			if keys[name] {

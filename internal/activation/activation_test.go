@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eeyung1/multi-agent-orchestrator/internal/locking"
+	"github.com/eeyung1/multi-agent-orchestrator/internal/repository"
 )
 
 func TestActivateBootstrapsAndRegisters(t *testing.T) {
@@ -108,30 +108,56 @@ func TestActivateRefusesLegacyOperationalStateWithoutStructuredMigration(t *test
 func TestActivationPendingPublicationIsRetryable(t *testing.T) {
 	root := t.TempDir()
 	initGit(t, root)
-	release, err := locking.Acquire(filepath.Join(root, lockDir))
-	if err != nil {
+	coord := filepath.Join(root, coordinationDir)
+	if err := os.MkdirAll(coord, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	meeting := filepath.Join(coord, "agentmeeting.md")
+	// Create the meeting file with a placeholder row and make it read-only so
+	// PublishSession cannot append. This blocks publication without holding a
+	// lock (which would invert lock order).
+	if err := os.WriteFile(meeting, []byte("# Agent Meeting\n"), 0o444); err != nil {
 		t.Fatal(err)
 	}
 	result, err := Activate(root, "Codex", "backend")
 	if !errors.Is(err, ErrPublicationPending) || result.SessionID == "" || result.State != "ACTIVE_PENDING_PUBLICATION" {
 		t.Fatalf("expected pending publication, got %+v %v", result, err)
 	}
-	release()
-	if err := PublishSession(root, result.SessionID, "backend"); err != nil {
+	// Restore write permission and retry publication.
+	if err := os.Chmod(meeting, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	meeting, err := os.ReadFile(filepath.Join(root, coordinationDir, "agentmeeting.md"))
+	repositoryID, err := repository.Identity(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Count(string(meeting), result.SessionID) != 1 {
-		t.Fatalf("publication retry: %s", meeting)
-	}
-	if err := PublishSession(root, result.SessionID, "backend"); err != nil {
+	if err := PublishSession(root, repositoryID, result.SessionID, "backend"); err != nil {
 		t.Fatal(err)
 	}
-	meeting, _ = os.ReadFile(filepath.Join(root, coordinationDir, "agentmeeting.md"))
-	if strings.Count(string(meeting), result.SessionID) != 1 {
+	meetingData, err := os.ReadFile(meeting)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(meetingData), result.SessionID) != 1 {
+		t.Fatalf("publication retry: %s", meetingData)
+	}
+	if err := PublishSession(root, repositoryID, result.SessionID, "backend"); err != nil {
+		t.Fatal(err)
+	}
+	meetingData, _ = os.ReadFile(meeting)
+	if strings.Count(string(meetingData), result.SessionID) != 1 {
 		t.Fatal("duplicate session row on idempotent retry")
+	}
+}
+
+func TestPublishSessionRejectsUnregisteredSession(t *testing.T) {
+	root := t.TempDir()
+	initGit(t, root)
+	if err := PublishSession(root, "repo:test", "sess-never-registered", "backend"); err == nil {
+		t.Fatal("expected unregistered session to be rejected")
+	}
+	_, err := os.ReadFile(filepath.Join(root, coordinationDir, "agentmeeting.md"))
+	if err == nil || !os.IsNotExist(err) {
+		t.Fatalf("meeting file should not be created for unregistered session, got: %v", err)
 	}
 }

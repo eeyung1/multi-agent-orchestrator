@@ -252,7 +252,106 @@ func (r *Reader) Handoff(ctx context.Context) (Handoff, error) {
 		}
 	}
 	sort.SliceStable(h.ReviewItems, func(i, j int) bool { return h.ReviewItems[i].Code < h.ReviewItems[j].Code })
-	return h, nil
+	return redactHandoff(h), nil
+}
+
+// redactHandoff strips sensitive information from the read-only reconciliation
+// report before it is rendered as JSON or human text. Worktree paths, agent
+// report summaries and diagnostics can contain credentials, tokens or private
+// locations that must not appear in public output.
+func redactHandoff(h Handoff) Handoff {
+	secrets := map[string]bool{}
+	addSecret := func(v string) {
+		if v != "" && v != "-" && v != "structured-state" {
+			secrets[v] = true
+		}
+	}
+	for _, t := range h.StructuredTasks {
+		addSecret(t.Worktree)
+		addSecret(t.Branch)
+		addSecret(t.Progress)
+		addSecret(t.Blocker)
+		addSecret(t.ValidatedHead)
+	}
+	for _, c := range h.LiveClaims {
+		addSecret(c.Branch)
+		addSecret(c.Worktree)
+		addSecret(c.SessionID)
+	}
+	for _, s := range h.Sessions {
+		addSecret(s.BranchWorktree)
+	}
+	keys := make([]string, 0, len(secrets))
+	for k := range secrets {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if len(keys[i]) == len(keys[j]) {
+			return keys[i] < keys[j]
+		}
+		return len(keys[i]) > len(keys[j])
+	})
+	replace := strings.NewReplacer(flattenPairs(keys)...)
+
+	redactString := func(s string) string {
+		s = replace.Replace(s)
+		return RedactText(s)
+	}
+
+	for i := range h.StructuredTasks {
+		t := &h.StructuredTasks[i]
+		t.Worktree = redactString(t.Worktree)
+		t.Branch = redactString(t.Branch)
+		t.Progress = redactString(t.Progress)
+		t.Blocker = redactString(t.Blocker)
+		t.ValidatedHead = redactString(t.ValidatedHead)
+		if t.Result != nil {
+			t.Result.Head = redactString(t.Result.Head)
+			for j := range t.Result.Artifacts {
+				t.Result.Artifacts[j] = redactString(t.Result.Artifacts[j])
+			}
+		}
+		if t.Owner != nil {
+			t.Owner.OperationalSession = redactString(t.Owner.OperationalSession)
+		}
+		for j := range t.History {
+			h := &t.History[j]
+			h.Branch = redactString(h.Branch)
+			h.Worktree = redactString(h.Worktree)
+			h.Blocker = redactString(h.Blocker)
+		}
+	}
+	for i := range h.LiveClaims {
+		c := &h.LiveClaims[i]
+		c.Branch = redactString(c.Branch)
+		c.Worktree = redactString(c.Worktree)
+		c.SessionID = redactString(c.SessionID)
+	}
+	for i := range h.Sessions {
+		s := &h.Sessions[i]
+		s.BranchWorktree = redactString(s.BranchWorktree)
+	}
+	for i := range h.Diagnostics {
+		h.Diagnostics[i] = redactString(h.Diagnostics[i])
+	}
+	for i := range h.ReviewItems {
+		h.ReviewItems[i].Detail = redactString(h.ReviewItems[i].Detail)
+	}
+	for i := range h.GitEvidence {
+		g := &h.GitEvidence[i]
+		g.Head = redactString(g.Head)
+		g.Base = redactString(g.Base)
+		g.Detail = redactString(g.Detail)
+	}
+	return h
+}
+
+func flattenPairs(keys []string) []string {
+	pairs := make([]string, 0, len(keys)*2)
+	for _, k := range keys {
+		pairs = append(pairs, k, "[REDACTED]")
+	}
+	return pairs
 }
 
 func readBoundedRegular(path string, limit int64) ([]byte, string, error) {
@@ -408,6 +507,7 @@ func parseBacklog(data []byte) ([]BacklogRow, bool, []string) {
 
 func splitDependencies(s string) []string {
 	s = strings.TrimSpace(s)
+	s = strings.ReplaceAll(s, "`", "")
 	if s == "" || s == "-" || strings.EqualFold(s, "none") {
 		return []string{}
 	}
@@ -457,11 +557,14 @@ func parseOperationalSessions(data []byte, tasks []Task) ([]OperationalSession, 
 			}
 			continue
 		}
-		if !strings.Contains(section, "active agent") {
-			continue
-		}
+		// Session rows can appear in any section (activation may append them
+		// after Atomic Claims). Parse every 7-cell row that matches the
+		// session-table format, not just rows under "Active Agents".
 		if len(cells) != 7 || strings.EqualFold(cells[0], "Agent/session ID") {
 			continue
+		}
+		if !strings.Contains(section, "active agent") {
+			diagnostics = append(diagnostics, fmt.Sprintf("session row at line %d appears outside the Active Agents section", i+1))
 		}
 		status := cells[2]
 		switch status {
@@ -575,6 +678,8 @@ func deriveBacklogRow(row BacklogRow, tasks []Task) (string, bool) {
 	switch {
 	case isDoneStatus(row.Status):
 		return "UNVERIFIED_DONE", false
+	case strings.EqualFold(row.Status, "Blocked"):
+		return "BLOCKED", false
 	case isActiveStatus(row.Status):
 		return "IN_PROGRESS", false
 	case strings.EqualFold(row.Status, "Unclaimed") || row.Status == "":

@@ -214,31 +214,39 @@ limitations: <none | ...>
 
 ## 8. Status board
 
-| Item | Status | Owner | Evidence |
-|---|---|---|---|
-| Bootstrap | Not started | - | - |
-| 17 | Done | optimization/execution | PR #49: handoff.go + handoff_test.go |
-| 1 | Done | optimization/execution | PR #49: keyed Ref literals; vet clean |
-| 2 | Done | optimization/execution | PR #49: gofmt + CI checks |
-| 6 | Done | optimization/execution | PR #49: activation reordered; retry via --publish-session; lock order documented |
-| 3 | Done | optimization/execution | PR #49: holder metadata, Recover, CLI, tests |
-| 4 | Done | optimization/execution | PR #49: 0700/0600 + tests |
-| 5 | Done | optimization/execution | PR #49: fsutil.AtomicWrite + tests |
-| 19 | Not started | - | - |
-| 18 | Not started | - | - |
-| 21 | Not started | - | - |
-| 20 | Not started | - | - |
-| 7-11 | 7 Done, 8 Done, 9 Done, 10 Done (LICENSE pending owner choice), 11 Done | optimization/batch-2 | Batch 2: redacted slog handler + --log-level; RedactText shared |
-| 12 | Done | optimization/batch-4 | PR #52: usage capture with provenance, locked v4→v5 migration (interruption/rollback/old-reader tests), stage timestamps + latency/measured/reliability/quality/throughput metrics, advisory p90 lease. Zero-vs-unknown, replay stability, paused elapsed-vs-measured covered. |
-| 13 | Done | optimization/batch-2 | read-only MCP facade cmd/mcp-server + tests |
-| 14 | Done | optimization/batch-2 | -short skips: controller 190s -> 66s, full suite unchanged |
-| 16 | Done | optimization/batch-6 | PR: cached strictjson struct-field lookup (decode median 42.7µs→37.0µs, 153→138 allocs; controller -short 67.5s→64.9s); fuzz 20s clean, full suite unchanged |
-| 14 | Not started | - | - |
-| 15 | Done | optimization/batch-5 | PR: advisory p50/p90 estimates persisted (schema 6), critical-path ETA range + open waits in status, calibration error in metrics; no acceptance change |
-| 13 | Optional | - | - |
-| 22 | Not started | - | - |
-| 23 | Not started | - | - |
-| 24 | Optional | - | - |
-| 25 | Optional | - | - |
+One authoritative status per item. Classifications: Not Started / In Progress /
+Implemented / Awaiting Independent Verification / Verified / Blocked / Deferred /
+Owner Approval Required.
 
-Update only your own row, on your own branch. The owner reconciles rows at review.
+| Item | Status | Evidence |
+|---|---|---|
+| 1 Vet (keyed Ref literals) | Verified | PR #49: keyed `agentregistry.Ref` literals; `go vet ./...` clean; audit confirmed |
+| 2 CI (gofmt + checks) | Verified | PR #49: gofmt + CI build/vet/fmt/race-subset/coverage; audit confirmed |
+| 3 Lock metadata and recovery | Implemented | PR #49: holder metadata, Recover, CLI, tests; corrective round added guarded recovery evidence (C4) |
+| 4 Private modes and migration | Implemented | PR #49: 0700/0600 + tests; corrective round added explicit `MigratePermissions` with rollback and backup (C4/C5) |
+| 5 Atomic write with fsync | Verified | PR #49: `fsutil.AtomicWrite` with directory fsync; audit confirmed |
+| 6 Lock order standardization | Implemented | PR #49: activation reordered; corrective round added `lockOrderTracker` + exported `CheckOrder` for test enforcement (C4) |
+| 7 Fuzz and benchmarks | Deferred | `FuzzDecode`/`FuzzDecodeEnvelope` + decoder benchmarks delivered; full repeatable CI fuzz and representative scheduler/protocol benchmarks outstanding (documented in CORRECTIVE_BACKLOG.md CR-11) |
+| 8 Context audit | Implemented | PR batch-2: context review documented; handoff Git commands still start from a background context (residual gap) |
+| 9 Release tooling | Deferred | Makefile (check/fmt/vet/test/race/lint/cover/build/fuzz) delivered; release builds, binary checksums and inventory outstanding |
+| 10 Repository standards | Owner Approval Required | SECURITY.md, CONTRIBUTING.md and PR template delivered; owner license decision and issue templates pending |
+| 11 Structured logging with redaction | Deferred | Redacted slog handler + `--log-level` delivered; extend coverage and test all output paths outstanding |
+| 12 Metrics | Implemented | PR #52: usage capture, v4→v5 migration, latency/reliability/quality/throughput; corrective round fixed acceptance to require COMPLETE + APPROVED (CR-08) |
+| 13 MCP authorization | Owner Approval Required | Read-only `cmd/mcp-server` delivered; scope enforcement and security review pending owner decision (CR-07) |
+| 14 Test runtime short mode | Verified | PR batch-2: `-short` skips controller heavy fixtures (190s→66s) without dropping required cases |
+| 15 Estimates and ETA | Implemented | PR #54: advisory p50/p90 persisted (schema 6), critical-path ETA + open waits; corrective round excludes COMPLETE dependencies from the critical path (CR-09) |
+| 16 Latency profiling | Verified | PR batch-6: cached strictjson struct-field lookup (decode median 42.7µs→37.0µs, 153→138 allocs); fuzz 20s clean |
+| 17 Read-only handoff | Implemented | PR #49: handoff report + CLI; corrective round redacted private paths/tokens at source and fixed session parsing and blocked-task classification (CR-01/CR-02) |
+| 18 Policy | Not Started | Reviewed plan revision, eligibility and integration policy not yet written |
+| 19 Multi-path ownership | Not Started | Atomic multi-path claims and scope expansion not yet proven |
+| 20 Resumption | Not Started | Reconcile interrupted work and replay without duplicates not yet delivered |
+| 21 Independent acceptance | Not Started | Demonstrate independent validation, rejection and review throughout completion not yet delivered |
+| 22 Dashboard | Deferred | Read-only dashboard awaits reliable 12 and 17 (both now Implemented) |
+| 23 Rewind | Not Started | Per-turn checkpoints/rewind requires reliable 19 and accepted revision preservation |
+| 24 Providers | Deferred | Optional, demand-driven |
+| 25 Remote access | Owner Approval Required | Requires owner authority and security review |
+
+> Corrective round 1 (this branch): items 3, 4, 6, 12, 15, 17 moved from
+> "Done" to "Implemented" because the audit found concrete defects that this
+> branch corrects; 13 remains gated. Items 1, 2, 5, 14, 16 are Verified — no
+> corrective defect was found. The owner reconciles this board at merge.

@@ -74,7 +74,7 @@ func Activate(workspace, agent, role string) (Result, error) {
 	// Publication happens after the structured registration, in the opposite
 	// lock, and never while holding both. A failure is reported with the session
 	// ID so it can be retried.
-	if err := PublishSession(primary, session, role); err != nil {
+	if err := PublishSession(primary, repositoryID, session, role); err != nil {
 		return Result{SessionID: session, State: "ACTIVE_PENDING_PUBLICATION", CoordinationDir: coord}, fmt.Errorf("%w: %s: %v", ErrPublicationPending, session, err)
 	}
 
@@ -83,7 +83,21 @@ func Activate(workspace, agent, role string) (Result, error) {
 
 // PublishSession appends the operational session row under the coordination
 // lock. It is idempotent: an existing row for the session is left unchanged.
-func PublishSession(primary, session, role string) error {
+// The session must be registered in structured state before publication;
+// unknown or mismatched sessions are rejected without writes.
+func PublishSession(primary, repositoryID, session, role string) error {
+	store, err := state.Open(primary, repositoryID)
+	if err != nil {
+		return err
+	}
+	snap, err := store.Read()
+	if err != nil {
+		return err
+	}
+	if _, exists := snap.Sessions[session]; !exists {
+		return fmt.Errorf("session %s is not registered in authoritative state", session)
+	}
+
 	lock := filepath.Join(primary, lockDir)
 	release, err := locking.Acquire(lock)
 	if err != nil {

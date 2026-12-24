@@ -3,7 +3,9 @@ package state
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -407,5 +409,218 @@ func TestUsageRequiresSchema5AndPersists(t *testing.T) {
 	writeFixture(t, store.path, after)
 	if _, err := Open(store.primary, "repo:test"); err == nil {
 		t.Fatal("usage was accepted under schema 4")
+	}
+}
+
+func TestVerifyPassesOnValidState(t *testing.T) {
+	store, err := Open(t.TempDir(), "repo:test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update("test", "verify-test", func(s *Snapshot) error {
+		s.Objectives["o"] = Objective{ID: "o", Status: "ACTIVE", AuthorizedBy: "human"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Verify(store.primary, "repo:test"); err != nil {
+		t.Fatalf("valid state failed verification: %v", err)
+	}
+}
+
+func TestVerifyRejectsWrongRepository(t *testing.T) {
+	store, err := Open(t.TempDir(), "repo:test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Verify(store.primary, "repo:other"); err == nil {
+		t.Fatal("verify accepted wrong repository ID")
+	}
+}
+
+func TestVerifyRejectsTamperedState(t *testing.T) {
+	store, err := Open(t.TempDir(), "repo:test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update("test", "tamper-test", func(s *Snapshot) error {
+		s.Objectives["o"] = Objective{ID: "o", Status: "ACTIVE", AuthorizedBy: "human"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Tamper with the state file directly (bypassing atomic write).
+	data, err := os.ReadFile(store.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tampered := strings.Replace(string(data), "\"ACTIVE\"", "\"TAMPERED\"", 1)
+	if err := os.WriteFile(store.path, []byte(tampered), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Verify(store.primary, "repo:test"); err == nil {
+		t.Fatal("verify accepted tampered state")
+	}
+}
+
+func TestVerifyRejectsMissingChecksum(t *testing.T) {
+	store, err := Open(t.TempDir(), "repo:test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update("test", "verify-test", func(s *Snapshot) error {
+		s.Objectives["o"] = Objective{ID: "o", Status: "ACTIVE", AuthorizedBy: "human"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Remove the checksum file.
+	checksumPath := store.path + ".sha256"
+	if err := os.Remove(checksumPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := Verify(store.primary, "repo:test"); err == nil {
+		t.Fatal("verify accepted state without checksum")
+	}
+}
+
+func TestBackupCreatedOnWrite(t *testing.T) {
+	store, err := Open(t.TempDir(), "repo:test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// First write creates a backup of the initial state created by Open.
+	if err := store.Update("test", "first", func(s *Snapshot) error {
+		s.Objectives["o"] = Objective{ID: "o", Status: "ACTIVE", AuthorizedBy: "human"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	backupDir := filepath.Join(filepath.Dir(store.path), "backup")
+	entries, err := os.ReadDir(backupDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("expected 1 backup after first write, got %d", len(entries))
+	}
+	// Second write creates another backup.
+	if err := store.Update("test", "second", func(s *Snapshot) error {
+		s.Objectives["p"] = Objective{ID: "p", Status: "ACTIVE", AuthorizedBy: "human"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	entries, err = os.ReadDir(backupDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("expected 2 backups after second write, got %d: %v", len(entries), entries)
+	}
+}
+
+func TestBackupRotationBounded(t *testing.T) {
+	store, err := Open(t.TempDir(), "repo:test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Write enough states to exceed maxBackups.
+	for i := 0; i < maxBackups+3; i++ {
+		if err := store.Update("test", fmt.Sprintf("write-%d", i), func(s *Snapshot) error {
+			s.Objectives[fmt.Sprintf("o-%d", i)] = Objective{ID: fmt.Sprintf("o-%d", i), Status: "ACTIVE", AuthorizedBy: "human"}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	backupDir := filepath.Join(filepath.Dir(store.path), "backup")
+	entries, err := os.ReadDir(backupDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) > maxBackups {
+		t.Fatalf("backup rotation exceeded bound: %d backups (max %d)", len(entries), maxBackups)
+	}
+}
+
+func TestDirPermissionsReportsModes(t *testing.T) {
+	store, err := Open(t.TempDir(), "repo:test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirMode, fileMode, err := DirPermissions(store.primary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dirMode != 0o700 {
+		t.Fatalf("expected dir mode 0o700, got %o", dirMode)
+	}
+	if fileMode != 0o600 {
+		t.Fatalf("expected file mode 0o600, got %o", fileMode)
+	}
+}
+
+func TestMigratePermissionsUpgradesAndRollsBack(t *testing.T) {
+	root := t.TempDir()
+	initGitForStateTest(root)
+	dir := filepath.Join(root, "multi-agent-orchestrator")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, stateFile), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	prevDir, prevFile, err := DirPermissions(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prevDir != 0o755 || prevFile != 0o644 {
+		t.Fatalf("expected legacy modes 0o755/0o644, got %o/%o", prevDir, prevFile)
+	}
+	newDir, newFile, err := MigratePermissions(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if newDir != 0o755 || newFile != 0o644 {
+		t.Fatalf("expected previous modes 0o755/0o644, got %o/%o", newDir, newFile)
+	}
+	dirMode, fileMode, err := DirPermissions(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dirMode != 0o700 || fileMode != 0o600 {
+		t.Fatalf("expected migrated modes 0o700/0o600, got %o/%o", dirMode, fileMode)
+	}
+}
+
+func initGitForStateTest(root string) {
+	cmd := exec.Command("git", "init", "-b", "main")
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		panic(fmt.Sprintf("git init: %v: %s", err, out))
+	}
+	cmd = exec.Command("git", "config", "user.email", "test@example.com")
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		panic(fmt.Sprintf("git config: %v: %s", err, out))
+	}
+	cmd = exec.Command("git", "config", "user.name", "Test")
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		panic(fmt.Sprintf("git config: %v: %s", err, out))
+	}
+	if err := os.WriteFile(filepath.Join(root, "seed"), []byte("seed\n"), 0o644); err != nil {
+		panic(err)
+	}
+	cmd = exec.Command("git", "add", ".")
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		panic(fmt.Sprintf("git add: %v: %s", err, out))
+	}
+	cmd = exec.Command("git", "commit", "-m", "seed")
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		panic(fmt.Sprintf("git commit: %v: %s", err, out))
 	}
 }

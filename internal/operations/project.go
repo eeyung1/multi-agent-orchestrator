@@ -326,6 +326,11 @@ func etaRange(s *state.Snapshot, o Objective) *ETARange {
 		visiting[id] = true
 		defer delete(visiting, id)
 		t := tasks[id]
+		// Completed dependencies do not contribute to remaining work.
+		if t.Status == "COMPLETE" {
+			memo[id] = [2]int{}
+			return [2]int{}
+		}
 		var best [2]int
 		for _, dep := range t.DependsOn {
 			d := path(dep)

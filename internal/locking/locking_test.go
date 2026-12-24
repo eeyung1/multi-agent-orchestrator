@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -170,5 +171,112 @@ func TestRecoverGuards(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("recovered lock still exists")
+	}
+}
+
+func TestLockOrderRejectsReversedAcquisition(t *testing.T) {
+	// The tracker is process-global; clear any residue from earlier tests.
+	lockOrder.mu.Lock()
+	lockOrder.held = make(map[string]int)
+	lockOrder.mu.Unlock()
+
+	coordPath := filepath.Join(t.TempDir(), ".agent-coordination-lock")
+	statePath := filepath.Join(t.TempDir(), ".orchestrator-state-lock")
+
+	// Reversed order: coordination held, then attempt to acquire state.
+	// Production AcquireFor does not block acquisitions; the exported
+	// CheckOrder helper reports that acquiring state while holding
+	// coordination would reverse the documented lock order.
+	first, err := AcquireFor(coordPath, "coordination")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Release()
+
+	if err := CheckOrder(statePath); err == nil {
+		t.Fatal("expected CheckOrder to flag reversed lock order (state after coordination)")
+	} else if !strings.Contains(err.Error(), "reversed lock order") {
+		t.Fatalf("expected reversed lock order error, got: %v", err)
+	}
+	// Correct order (coordination only) is permitted.
+	if err := CheckOrder(coordPath); err != nil {
+		t.Fatalf("coordination acquisition should be permitted: %v", err)
+	}
+}
+
+func TestLockOrderPermitsCorrectOrder(t *testing.T) {
+	// The tracker is process-global; clear any residue from earlier tests.
+	lockOrder.mu.Lock()
+	lockOrder.held = make(map[string]int)
+	lockOrder.mu.Unlock()
+
+	coordPath := filepath.Join(t.TempDir(), ".agent-coordination-lock")
+	statePath := filepath.Join(t.TempDir(), ".orchestrator-state-lock")
+
+	// Correct order: state held, then acquire coordination — must succeed.
+	first, err := AcquireFor(statePath, "state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := AcquireFor(coordPath, "coordination")
+	if err != nil {
+		first.Release()
+		t.Fatalf("expected correct lock order to succeed, got: %v", err)
+	}
+	if err := second.Release(); err != nil {
+		first.Release()
+		t.Fatal(err)
+	}
+	if err := first.Release(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestHeldLocksTracksAcquisitions(t *testing.T) {
+	// The tracker is process-global; clear any residue from earlier tests.
+	lockOrder.mu.Lock()
+	lockOrder.held = make(map[string]int)
+	lockOrder.mu.Unlock()
+
+	path1 := filepath.Join(t.TempDir(), ".orchestrator-state-lock")
+	path2 := filepath.Join(t.TempDir(), ".agent-coordination-lock")
+
+	if got := HeldLocks(); len(got) != 0 {
+		t.Fatalf("expected no held locks, got %v", got)
+	}
+
+	l, err := AcquireFor(path1, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := HeldLocks()
+	if len(got) != 1 || got[0] != path1 {
+		t.Fatalf("expected one held lock at %s, got %v", path1, got)
+	}
+
+	l2, err := AcquireFor(path2, "test")
+	if err != nil {
+		l.Release()
+		t.Fatal(err)
+	}
+	got = HeldLocks()
+	if len(got) != 2 {
+		t.Fatalf("expected two held locks, got %v", got)
+	}
+
+	if err := l2.Release(); err != nil {
+		l.Release()
+		t.Fatal(err)
+	}
+	got = HeldLocks()
+	if len(got) != 1 || got[0] != path1 {
+		t.Fatalf("expected one held lock after release, got %v", got)
+	}
+
+	if err := l.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if got := HeldLocks(); len(got) != 0 {
+		t.Fatalf("expected no held locks after full release, got %v", got)
 	}
 }

@@ -27,3 +27,30 @@ func TestStructAmbiguityAndCaseSensitiveMapKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestStructCaseInsensitiveDuplicateRejected(t *testing.T) {
+	type record struct {
+		Name string `json:"name"`
+	}
+	// Two JSON keys that differ only in case must be rejected when they map
+	// to the same struct field via EqualFold.
+	if err := Decode([]byte(`{"name":1,"Name":2}`), &record{}); err == nil {
+		t.Fatal("case-insensitive duplicate field accepted")
+	}
+	// Exact duplicates must still be rejected.
+	if err := Decode([]byte(`{"name":1,"name":2}`), &record{}); err == nil {
+		t.Fatal("exact duplicate field accepted")
+	}
+	// Distinct fields must still be accepted.
+	type twoFields struct {
+		Name  string `json:"name"`
+		Title string `json:"title"`
+	}
+	var got twoFields
+	if err := Decode([]byte(`{"name":"a","title":"b"}`), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Name != "a" || got.Title != "b" {
+		t.Fatalf("distinct fields not decoded: %+v", got)
+	}
+}

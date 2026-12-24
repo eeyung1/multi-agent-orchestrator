@@ -46,3 +46,29 @@ func TestStatusETARangeAndOpenWaits(t *testing.T) {
 		t.Fatalf("task estimate not projected: %+v", task.Estimate)
 	}
 }
+
+func TestStatusETAExcludesCompletedDependencies(t *testing.T) {
+	f := setup(t)
+	err := f.store.Update("test", "seed-complete-dep", func(s *state.Snapshot) error {
+		s.Objectives["o"] = state.Objective{ID: "o", Status: "ACTIVE", AuthorizedBy: "human"}
+		// Completed dependency should NOT contribute to remaining ETA.
+		s.Tasks["o::a"] = state.Task{ID: "a", ObjectiveID: "o", Status: "COMPLETE",
+			EstimateP50Minutes: 10, EstimateP90Minutes: 20, EstimateBasis: "done", EstimateConfidence: "HIGH"}
+		// Pending task depends on the completed one — ETA should be just its own estimate.
+		s.Tasks["o::b"] = state.Task{ID: "b", ObjectiveID: "o", Status: "PENDING", DependsOn: []string{"a"},
+			EstimateP50Minutes: 5, EstimateP90Minutes: 10, EstimateBasis: "pending", EstimateConfidence: "MEDIUM"}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := capture(t, f.root, fixedOptions())
+	if len(v.Objectives) != 1 || v.Objectives[0].ETA == nil {
+		t.Fatalf("missing ETA: %+v", v.Objectives)
+	}
+	eta := v.Objectives[0].ETA
+	// Completed dep a excluded: ETA is just b's estimate 5/10, not 15/30.
+	if eta.P50Minutes != 5 || eta.P90Minutes != 10 {
+		t.Fatalf("completed dependency should not contribute to ETA: %+v", eta)
+	}
+}

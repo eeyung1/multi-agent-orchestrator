@@ -20,9 +20,11 @@ import (
 	"github.com/eeyung1/multi-agent-orchestrator/internal/locking"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/objective"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/operations"
+	"github.com/eeyung1/multi-agent-orchestrator/internal/repository"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/review"
 	runflow "github.com/eeyung1/multi-agent-orchestrator/internal/run"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/scheduler"
+	"github.com/eeyung1/multi-agent-orchestrator/internal/state"
 	workflowrun "github.com/eeyung1/multi-agent-orchestrator/internal/workflow"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/worktree"
 )
@@ -31,7 +33,7 @@ func main() {
 	if dispatchOperations() {
 		return
 	}
-	var workspace, agent, role, session, feature, scope, token, state, nextSession, base, worktreePath, validateProgram, agentProgram, planFile, completedTasks, objectiveID, taskID, resultBranch, validationEvidence, reviewDecision, reviewActor string
+	var workspace, agent, role, session, feature, scope, token, lifecycleState, nextSession, base, worktreePath, validateProgram, agentProgram, planFile, completedTasks, objectiveID, taskID, resultBranch, validationEvidence, reviewDecision, reviewActor string
 	var validateArgs, agentArgs stringList
 	var heartbeat, release, createWorktree, start, complete, execute, fullRun, preflight, enroll, acquireNext, collectResult, reviewPackage, reconcileLegacy, migrateLegacy, acknowledgeLegacy bool
 	var timeout time.Duration
@@ -39,13 +41,15 @@ func main() {
 	var artifacts, blockers, limitations stringList
 	var enrollmentDisposition, enrollmentProvenance, logLevel string
 	var lockPath, expectedAcquisition string
-	var lockInspect, unlock, writersStopped, publishSession bool
+	var lockInspect, unlock, writersStopped, publishSession, verifyState, migratePermissions bool
 	flag.StringVar(&lockPath, "lock-path", "", "lock directory for --lock-inspect/--unlock")
 	flag.BoolVar(&lockInspect, "lock-inspect", false, "read-only lock holder report")
 	flag.BoolVar(&unlock, "unlock", false, "recover a stale lock (requires --lock-path, --expected-acquisition, --writers-stopped)")
 	flag.StringVar(&expectedAcquisition, "expected-acquisition", "", "exact acquisition ID reported by --lock-inspect")
 	flag.BoolVar(&writersStopped, "writers-stopped", false, "human confirms no writer can hold the lock")
 	flag.BoolVar(&publishSession, "publish-session", false, "retry operational publication for a registered session (with --session and --role)")
+	flag.BoolVar(&verifyState, "verify-state", false, "read-only state verification: schema, repository identity, referential consistency and checksum")
+	flag.BoolVar(&migratePermissions, "migrate-permissions", false, "migrate state directory and file to private modes (0o700/0o600)")
 	flag.StringVar(&logLevel, "log-level", "off", "structured decision log level: off, debug, info, warn, error (JSON to stderr)")
 	flag.StringVar(&workspace, "workspace", ".", "target project workspace")
 	flag.StringVar(&agent, "agent", "", "agent identity prefix")
@@ -54,7 +58,7 @@ func main() {
 	flag.StringVar(&feature, "feature", "", "feature identifier")
 	flag.StringVar(&scope, "scope", "", "claimed file scope")
 	flag.StringVar(&token, "token", "", "claim token")
-	flag.StringVar(&state, "state", "", "lifecycle state transition")
+	flag.StringVar(&lifecycleState, "state", "", "lifecycle state transition")
 	flag.BoolVar(&heartbeat, "heartbeat", false, "refresh session heartbeat")
 	flag.BoolVar(&release, "release", false, "release a claim")
 	flag.StringVar(&nextSession, "handoff", "", "transfer claim to another session")
@@ -148,10 +152,35 @@ func main() {
 		if session == "" {
 			fail(fmt.Errorf("--publish-session requires --session and --role"))
 		}
-		if err := activation.PublishSession(primary, session, role); err != nil {
+		repositoryID, err := repository.Identity(primary)
+		if err != nil {
+			fail(err)
+		}
+		if err := activation.PublishSession(primary, repositoryID, session, role); err != nil {
 			fail(err)
 		}
 		fmt.Printf("session=%s published\n", session)
+		return
+	}
+
+	if verifyState {
+		repositoryID, err := repository.Identity(primary)
+		if err != nil {
+			fail(err)
+		}
+		if err := state.Verify(primary, repositoryID); err != nil {
+			fail(err)
+		}
+		fmt.Println("state verified")
+		return
+	}
+
+	if migratePermissions {
+		prevDir, prevFile, err := state.MigratePermissions(primary)
+		if err != nil {
+			fail(err)
+		}
+		fmt.Printf("permissions migrated: dir=%o->0o700 file=%o->0o600\n", prevDir, prevFile)
 		return
 	}
 
@@ -320,11 +349,11 @@ func main() {
 			fmt.Println("heartbeat refreshed")
 			return
 		}
-		if state != "" {
-			if err := coordination.Transition(primary, session, state); err != nil {
+		if lifecycleState != "" {
+			if err := coordination.Transition(primary, session, lifecycleState); err != nil {
 				fail(err)
 			}
-			fmt.Printf("state=%s\n", state)
+			fmt.Printf("state=%s\n", lifecycleState)
 			return
 		}
 		if feature != "" || scope != "" || token != "" {

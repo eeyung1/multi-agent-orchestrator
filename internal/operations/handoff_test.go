@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/eeyung1/multi-agent-orchestrator/internal/agentprotocol"
+	"github.com/eeyung1/multi-agent-orchestrator/internal/state"
 )
 
 func writeLedger(t *testing.T, root, body string) string {
@@ -154,5 +157,266 @@ func TestHandoffWorkingSessionWithoutClaim(t *testing.T) {
 	}
 	if !hasReview(h.ReviewItems, "SESSION_WITHOUT_CLAIM") {
 		t.Fatalf("review items: %+v", h.ReviewItems)
+	}
+}
+
+func TestHandoffRedactsPrivatePathsAndTokens(t *testing.T) {
+	f := setup(t)
+	// Seed structured state with an assigned task that has an absolute worktree
+	// path and a fictional validation marker in its progress detail.
+	fictionalToken := "FICTIONAL_TOKEN_MARKER_12345"
+	absolutePath := "/home/eeyung/Projects/private-worktree/auth"
+	claimToken := "claim-" + strings.Repeat("a", 32)
+	if err := f.store.Update("test", "seed-task", func(s *state.Snapshot) error {
+		s.Objectives["o"] = state.Objective{ID: "o", Status: "ACTIVE", AuthorizedBy: "human"}
+		now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+		s.AgentRegistry = &state.AgentRegistryState{
+			StaleAfterNS:        time.Minute,
+			ObservedAt:          now,
+			LastGeneration:      1,
+			WorkerDispatchCount: 1,
+			Sessions: map[agentprotocol.SessionID]state.AgentSession{
+				"registry-sess-1": {
+					Identity: agentprotocol.Identity{
+						ProtocolVersion: agentprotocol.Version4,
+						AgentID:         "agent-1",
+						SessionID:       "registry-sess-1",
+						Metadata:        agentprotocol.Metadata{Provider: "test-provider"},
+						Capabilities:    []agentprotocol.Capability{"coding"},
+						SupportedRoles:  []agentprotocol.Role{agentprotocol.RoleWorker},
+					},
+					Generation:        1,
+					AssignedRole:      agentprotocol.RoleWorker,
+					RoleDecision:      "human",
+					Status:            state.AgentBusy,
+					EnrolledAt:        now,
+					LastSeenAt:        now,
+					StateChangedAt:    now,
+					AdmissionDecision: "test admission",
+					StateReason:       "assigned",
+				},
+			},
+		}
+		s.Tasks["o::t"] = state.Task{
+			ID:                   "t",
+			ObjectiveID:          "o",
+			Feature:              "auth",
+			Scope:                "internal/auth/",
+			Status:               "ASSIGNED",
+			Attempt:              1,
+			AssignmentGeneration: 1,
+			Token:                claimToken,
+			SessionID:            "sess-1",
+			Branch:               "agent/auth",
+			Worktree:             absolutePath,
+			Blocker:              "",
+			ValidatedHead:        "",
+			ValidationEvidence:   "",
+			WorkerDispatch: &state.WorkerDispatch{
+				AgentID:     "agent-1",
+				SessionID:   "registry-sess-1",
+				Incarnation: 1,
+				Phase:       "ACCEPTED",
+				Detail:      fictionalToken + " validation output with secret=sk-live-fake",
+				Correlation: agentprotocol.WorkerCorrelation{
+					ObjectiveID: "o",
+					TaskID:      "t",
+					Generation:  1,
+					DispatchID:  "dispatch-1",
+				},
+			},
+		}
+		s.Claims[claimToken] = state.Claim{
+			Token:      claimToken,
+			SessionID:  "sess-1",
+			Feature:    "auth",
+			Scope:      "internal/auth/",
+			Generation: 1,
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	writeLedger(t, f.root, mixedLedger)
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	rh, err := Open(f.root, Options{Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := rh.Handoff(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// JSON output must not contain the absolute path or fictional token.
+	encoded, err := json.Marshal(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jsonOut := string(encoded)
+	if strings.Contains(jsonOut, absolutePath) {
+		t.Fatalf("JSON exposed absolute worktree path: %s", jsonOut)
+	}
+	if strings.Contains(jsonOut, fictionalToken) {
+		t.Fatalf("JSON exposed fictional token marker: %s", jsonOut)
+	}
+	if strings.Contains(jsonOut, "sk-live-fake") {
+		t.Fatalf("JSON exposed fictional secret: %s", jsonOut)
+	}
+	if strings.Contains(jsonOut, claimToken) {
+		t.Fatalf("JSON exposed claim token: %s", jsonOut)
+	}
+	// Human output must also be redacted.
+	var buf strings.Builder
+	if err := WriteHumanHandoff(&buf, h); err != nil {
+		t.Fatal(err)
+	}
+	humanOut := buf.String()
+	if strings.Contains(humanOut, absolutePath) {
+		t.Fatalf("human output exposed absolute worktree path: %s", humanOut)
+	}
+	if strings.Contains(humanOut, fictionalToken) {
+		t.Fatalf("human output exposed fictional token marker: %s", humanOut)
+	}
+	if strings.Contains(humanOut, "sk-live-fake") {
+		t.Fatalf("human output exposed fictional secret: %s", humanOut)
+	}
+	// Worktree should show as redacted but not empty (assigned state preserved).
+	foundTask := false
+	for _, task := range h.StructuredTasks {
+		if task.Assignment.TaskID == "t" {
+			foundTask = true
+			if task.Worktree == absolutePath {
+				t.Fatal("worktree not redacted")
+			}
+		}
+	}
+	if !foundTask {
+		t.Fatal("task not found in handoff output")
+	}
+}
+
+func TestHandoffFindsSessionsAppendedAfterAtomicClaims(t *testing.T) {
+	f := setup(t)
+	ledger := `# Agent Meeting
+
+## Active Agents
+
+| Agent/session ID | Role | Status | Heartbeat UTC | Feature | Branch/worktree | Claim reference |
+| --- | --- | --- | --- | --- | --- | --- |
+
+## Atomic Claims
+
+| Token | Agent/session ID | Feature | Scope | Claimed UTC |
+| --- | --- | --- | --- | --- |
+| tok-1 | sess-2 | auth | internal/auth/ | now |
+
+## Feature Backlog
+
+| # | Feature | Scope | Status | Claimed By | Depends On | Acceptance Criteria | Validation |
+|---|---|---|---|---|---|---|---|
+| 1 | auth | internal/auth/ | Unclaimed | - | - | works | go test |
+
+| sess-3 | backend | WORKING | now | metrics | agent/metrics @ .agent-worktrees/metrics | -
+`
+
+	writeLedger(t, f.root, ledger)
+	r, err := Open(f.root, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := r.Handoff(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(h.Sessions) != 1 {
+		t.Fatalf("expected 1 session (sess-3 appended after Atomic Claims), got %d: %+v", len(h.Sessions), h.Sessions)
+	}
+	if h.Sessions[0].SessionID != "sess-3" {
+		t.Fatalf("expected sess-3, got %s", h.Sessions[0].SessionID)
+	}
+	// Should have a diagnostic about the session outside Active Agents.
+	foundDiag := false
+	for _, d := range h.Diagnostics {
+		if strings.Contains(d, "outside the Active Agents section") {
+			foundDiag = true
+		}
+	}
+	if !foundDiag {
+		t.Fatalf("expected diagnostic about session outside Active Agents: %v", h.Diagnostics)
+	}
+}
+
+func TestHandoffBlockedTaskWithoutStructuredMatch(t *testing.T) {
+	f := setup(t)
+	ledger := `# Agent Meeting
+
+## Active Agents
+
+| Agent/session ID | Role | Status | Heartbeat UTC | Feature | Branch/worktree | Claim reference |
+| --- | --- | --- | --- | --- | --- | --- |
+
+## Atomic Claims
+
+| Token | Agent/session ID | Feature | Scope | Claimed UTC |
+| --- | --- | --- | --- | --- |
+
+## Feature Backlog
+
+| # | Feature | Scope | Status | Claimed By | Depends On | Acceptance Criteria | Validation |
+|---|---|---|---|---|---|---|---|
+| 1 | blocked-task | internal/blocked/ | BLOCKED | sess-1 | - | owner input required | go test |
+`
+
+	writeLedger(t, f.root, ledger)
+	r, err := Open(f.root, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := r.Handoff(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(h.PlannerBacklog) != 1 {
+		t.Fatalf("expected 1 backlog row, got %d", len(h.PlannerBacklog))
+	}
+	if h.PlannerBacklog[0].DerivedState != "BLOCKED" {
+		t.Fatalf("blocked task without structured match should derive BLOCKED, got %s", h.PlannerBacklog[0].DerivedState)
+	}
+}
+
+func TestHandoffNormalizesBacktickDependencies(t *testing.T) {
+	f := setup(t)
+	bt := "`"
+	var b strings.Builder
+	b.WriteString("# Agent Meeting\n\n")
+	b.WriteString("## Active Agents\n\n")
+	b.WriteString("| Agent/session ID | Role | Status | Heartbeat UTC | Feature | Branch/worktree | Claim reference |\n")
+	b.WriteString("| --- | --- | --- | --- | --- | --- | --- |\n\n")
+	b.WriteString("## Atomic Claims\n\n")
+	b.WriteString("| Token | Agent/session ID | Feature | Scope | Claimed UTC |\n")
+	b.WriteString("| --- | --- | --- | --- | --- |\n\n")
+	b.WriteString("## Feature Backlog\n\n")
+	b.WriteString("| # | Feature | Scope | Status | Claimed By | Depends On | Acceptance Criteria | Validation |\n")
+	b.WriteString("|---|---|---|---|---|---|---|---|\n")
+	b.WriteString("| 1 | auth | internal/auth/ | Unclaimed | - | - | works | go test |\n")
+	b.WriteString("| 2 | metrics | internal/metrics/ | Unclaimed | - | ")
+	b.WriteString(bt)
+	b.WriteString("1")
+	b.WriteString(bt)
+	b.WriteString(" | works | go test |\n")
+	writeLedger(t, f.root, b.String())
+	r, err := Open(f.root, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := r.Handoff(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(h.PlannerBacklog) != 2 {
+		t.Fatalf("expected 2 backlog rows, got %d", len(h.PlannerBacklog))
+	}
+	if len(h.PlannerBacklog[1].DependsOn) != 1 || h.PlannerBacklog[1].DependsOn[0] != "1" {
+		t.Fatalf("dependency should have backticks stripped, got %v", h.PlannerBacklog[1].DependsOn)
 	}
 }

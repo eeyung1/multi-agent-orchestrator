@@ -12,6 +12,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/eeyung1/multi-agent-orchestrator/internal/fsutil"
@@ -30,6 +33,85 @@ var ErrOwnership = errors.New("lock ownership changed")
 var ErrUnsafeRecovery = errors.New("lock recovery refused")
 
 const holderFile = "holder.json"
+
+// Lock tier for acquisition-order enforcement. The documented order is:
+// structured state first (.orchestrator-state-lock), coordination second
+// (.agent-coordination-lock). Acquiring a lower-tier lock while holding a
+// higher-tier lock is reversed nesting and is rejected.
+const (
+	lockTierUnknown = 0
+	lockTierState   = 1
+	lockTierCoord   = 2
+)
+
+// lockOrder tracks currently held locks to detect reversed acquisition order.
+type lockOrderTracker struct {
+	mu   sync.Mutex
+	held map[string]int // lock path -> tier
+}
+
+var lockOrder = lockOrderTracker{held: make(map[string]int)}
+
+func lockTier(path string) int {
+	if strings.Contains(path, ".orchestrator-state-lock") {
+		return lockTierState
+	}
+	if strings.Contains(path, ".agent-coordination-lock") {
+		return lockTierCoord
+	}
+	return lockTierUnknown
+}
+
+// checkOrder returns an error if acquiring a lock at the given tier would
+// reverse the documented order (state before coordination). Unknown tiers are
+// unconstrained.
+func checkOrder(path string) error {
+	tier := lockTier(path)
+	if tier == lockTierUnknown {
+		return nil
+	}
+	lockOrder.mu.Lock()
+	defer lockOrder.mu.Unlock()
+	for heldPath, heldTier := range lockOrder.held {
+		if heldTier > tier {
+			return fmt.Errorf("%w: reversed lock order: %q (tier %d) held while acquiring %q (tier %d)",
+				ErrLocked, heldPath, heldTier, path, tier)
+		}
+	}
+	return nil
+}
+
+func trackAcquire(path string) {
+	lockOrder.mu.Lock()
+	defer lockOrder.mu.Unlock()
+	lockOrder.held[path] = lockTier(path)
+}
+
+func trackRelease(path string) {
+	lockOrder.mu.Lock()
+	defer lockOrder.mu.Unlock()
+	delete(lockOrder.held, path)
+}
+
+// CheckOrder reports whether acquiring a lock at the given path would reverse
+// the documented acquisition order (state before coordination). Tests can use
+// this to assert that no reversed nesting occurs. Unknown tiers are unconstrained.
+func CheckOrder(path string) error {
+	return checkOrder(path)
+}
+
+// HeldLocks returns a sorted copy of the currently held lock paths, for tests.
+func HeldLocks() []string {
+	lockOrder.mu.Lock()
+	defer lockOrder.mu.Unlock()
+	paths := make([]string, 0, len(lockOrder.held))
+	for p := range lockOrder.held {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	return paths
+}
+
 const acquireTimeout = 5 * time.Second
 
 // Holder is private lock metadata. Command arguments are never recorded.
@@ -89,6 +171,7 @@ func AcquireFor(path, operation string) (*Lock, error) {
 				os.RemoveAll(path)
 				return nil, e
 			}
+			trackAcquire(path)
 			return &Lock{path: path, holder: holder}, nil
 		}
 		if !os.IsExist(err) {
@@ -150,6 +233,12 @@ func (l *Lock) Release() error {
 	if l == nil || l.released {
 		return nil
 	}
+	// Always stop tracking this lock, even if the removal fails, so the
+	// order tracker does not retain stale entries.
+	defer func() {
+		l.released = true
+		trackRelease(l.path)
+	}()
 	h, known, err := Inspect(l.path)
 	if err != nil {
 		return err
@@ -166,7 +255,6 @@ func (l *Lock) Release() error {
 	if err := os.Remove(l.path); err != nil {
 		return err
 	}
-	l.released = true
 	return nil
 }
 

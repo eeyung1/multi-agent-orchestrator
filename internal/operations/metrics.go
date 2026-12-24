@@ -258,7 +258,7 @@ func projectMetrics(snap Snapshot) Metrics {
 		if task.Status == "BLOCKED" {
 			entry.Reliability.BlockedTasks++
 		}
-		if task.Status == "COMPLETE" {
+		if task.Status == "COMPLETE" && task.ReviewStatus == "APPROVED" {
 			entry.Quality.Accepted++
 			if task.Attempt == 1 {
 				entry.Quality.FirstPassAccepted++
