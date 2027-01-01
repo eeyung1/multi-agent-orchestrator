@@ -72,6 +72,8 @@ Effort is a rough relative size. P0 means required before expanding unattended e
 
 ### 17. Read-only handoff and reconciliation
 
+- [x] Done
+
 **Dependencies.** First change. Use the current operations reader and synthetic fixtures. No prerequisite code change.
 
 Extend [operations](docs/operations.md) with an opt-in, versioned report for prompt-driven projects. Preserve the current status contract. Show structured tasks, operational sessions, live claims, planner backlog rows and Git evidence in separate fields. Distinguish absent, unreadable and empty inputs. Use bounded reads, redact private fields and flag inconsistent observations during concurrent updates.
@@ -83,6 +85,8 @@ Extend [operations](docs/operations.md) with an opt-in, versioned report for pro
 **Acceptance.** A synthetic mixed ledger with two dependent tasks and zero scheduled objectives reports both backlog rows. One task remains pending review after completion. The dependent stays blocked. A second run leaves file contents, state generation, claims and Git unchanged. Malformed or changing inputs yield an explicit diagnostic. A structured-only fixture still passes its existing status tests.
 
 ### 18. Approval, dependencies and integration policy
+
+- [ ] Not done
 
 **Dependencies.** 18a defines policy after 17 and 19. 18b enforces it after 20.
 
@@ -96,6 +100,8 @@ The [planner prompt](planner_activation_prompt.md) assumes a remote publication 
 
 ### 19. Atomic multi-path ownership
 
+- [ ] Not done
+
 **Dependencies.** Build on 6, 3, 4 and 5. Establish the complete ownership set before 20.
 
 The CLI accepts one scope string. [ClaimScope and scopesOverlap](internal/coordination/coordination.go) compare individual paths. A comma-separated display cell does not express independent Go claims. [CompleteSession](internal/coordination/session.go) already releases all claims for one session together. Preserve that behavior.
@@ -105,6 +111,8 @@ The CLI accepts one scope string. [ClaimScope and scopesOverlap](internal/coordi
 **Acceptance.** Two simultaneous requests sharing only their second path cannot both win. Cover parent/child paths, unrelated siblings, duplicate paths, a failed expansion, restart, release and a change outside the owned set. On failure the existing worker retains exactly its prior ownership. No partial new assignment survives.
 
 ### 20. Interrupted handoffs and resumption
+
+- [ ] Not done
 
 **Dependencies.** Require 19 and 21 so a resumed operation can verify ownership and validation identity.
 
@@ -121,6 +129,8 @@ Keep [structured blocked recovery](internal/coordination/recovery.go) and [recor
 
 ### 21. Supervised completion and independent acceptance
 
+- [ ] Not done
+
 **Dependencies.** Use 19 and the policy definition from 18a. Supply recorded validation to 20 before final policy enforcement.
 
 [Direct completion](internal/completion/completion.go) invokes a validator with `CombinedOutput` and appends arguments and output to the resolution. [Execution](internal/execution/execution.go) already has cancellation, heartbeat and bounded output support. [Structured review](internal/review/validated.go) already checks branch, ancestry, clean output and validated HEAD. Reuse those guarantees in the prompt flow.
@@ -135,6 +145,8 @@ Keep [structured blocked recovery](internal/coordination/recovery.go) and [recor
 
 ### 1. Make `go vet` clean
 
+- [x] Done
+
 **Dependencies.** Can run alongside 17 in the two agentregistry files. Finish before enabling the vet gate in 2.
 
 **Finding.** `go vet ./...` fails with "struct literal uses unkeyed fields" for `agentregistry.Ref` at `internal/agentregistry/planner.go:109,156,187,217,241` and `planner_test.go:261`.
@@ -144,6 +156,8 @@ Keep [structured blocked recovery](internal/coordination/recovery.go) and [recor
 **Acceptance.** `go vet ./...` exits 0 and CI enforces it.
 
 ### 2. Strengthen CI
+
+- [x] Done
 
 **Dependencies.** Coordinate formatting with 17. Enable checks after the keyed literals in 1 and the formatting pass.
 
@@ -160,6 +174,8 @@ Keep [structured blocked recovery](internal/coordination/recovery.go) and [recor
 
 ### 3. Lock hardening
 
+- [x] Done
+
 **Dependencies.** Follow 6 so recovery respects the enforced lock order.
 
 **Finding.** `internal/locking` has no tests. After a crash, lock directories persist. The package deliberately avoids takeover based on age and lacks a supported recovery path. Acquisition also retries a fixed 5ms sleep against a 1s deadline with no holder information.
@@ -170,6 +186,8 @@ Keep [structured blocked recovery](internal/coordination/recovery.go) and [recor
 
 ### 4. Permission consistency
 
+- [x] Done
+
 **Dependencies.** Use the writer inventory from 6. Coordinate shared writer changes with 3 and 5.
 
 **Finding.** `state.json` is written `0600`, but its directory is created `0755` (`internal/state/store.go:161`). Coordination files are written `0644` (`internal/coordination/coordination.go:124-137`). The disposable exercise confirmed `0755` for the directory, `0600` for state and `0644` for all three Markdown ledgers.
@@ -179,6 +197,8 @@ Keep [structured blocked recovery](internal/coordination/recovery.go) and [recor
 **Acceptance.** Check the directory, `state.json` and all three ledgers after activation, a heartbeat, a claim and successful and failed validation. Include existing repositories. Require an explicit migration command for existing repositories. Record prior modes and test rollback for intentionally shared directories. Preserve private modes across replacements.
 
 ### 5. Durable writes and state recovery
+
+- [x] Done
 
 **Dependencies.** Use the lock order in 6 and the private file rules in 4. Verify the backup path before migrating existing state.
 
@@ -196,6 +216,8 @@ Keep a bounded rotation of private, verified snapshots. Preserve the last known 
 
 ### 6. The two-lock hierarchy
 
+- [x] Done
+
 **Dependencies.** Start after the Step 1 review. Establish the order before 3 and any new nested writer.
 
 **Finding.** [Activation](internal/activation/activation.go) holds the coordination lock while registering a session through `store.Update`. [Recovery](internal/coordination/recovery.go) explicitly documents the reverse order. [Scheduler blocking](internal/scheduler/scheduler.go) also enters coordination while holding the state lock. The one-second acquisition timeout bounds waiting. This is a potential contention failure. No production deadlock was established.
@@ -205,6 +227,8 @@ Keep a bounded rotation of private, verified snapshots. Preserve the last known 
 **Acceptance.** A deterministic concurrency test interleaves activation, blocking and recovery, then restarts after each publication boundary. Prove consistent ownership, no duplicate registration on retry and no lost ledger update. Make the ordering test a required CI check. Demonstrate that reversing the order in a test fixture fails the check even if retries eventually succeed. Document the order and run the cases under the race detector.
 
 ### 7. Fuzzing and benchmarks
+
+- [ ] Not done
 
 **Dependencies.** Use the CI checks in 2 and the stabilized state and ownership fixtures from 5 and 19.
 
@@ -224,6 +248,8 @@ Keep a bounded rotation of private, verified snapshots. Preserve the last known 
 
 ### 8. Context audit
 
+- [x] Done
+
 **Dependencies.** Coordinate with the supervised validation path in 21.
 
 **Finding.** Avoidable `context.Background()` fallbacks appear in `internal/execution/execution.go:80` (only when no context is supplied), `internal/scheduler/worker.go:52` (`WorkerEvent` wraps `WorkerEventContext`), `internal/agentattachment/client.go:127`.
@@ -233,6 +259,8 @@ Keep a bounded rotation of private, verified snapshots. Preserve the last known 
 **Acceptance.** Every remaining `context.Background()` in non-test code is either a documented root or removed.
 
 ### 9. Tooling and release standards
+
+- [ ] Not done
 
 **Dependencies.** Extend the checks in 2. Keep a single owner for shared tooling files.
 
@@ -247,6 +275,8 @@ Keep a bounded rotation of private, verified snapshots. Preserve the last known 
 
 ### 10. Repository standards
 
+- [ ] Not done
+
 **Dependencies.** Document the policies from 18 and 21. The owner chooses the license.
 
 **Proposal.**
@@ -259,6 +289,8 @@ Keep a bounded rotation of private, verified snapshots. Preserve the last known 
 
 ### 11. Structured logging with redaction
 
+- [ ] Not done
+
 **Dependencies.** Use the redacted view in 17 and the evidence rules in 21 before collecting metrics in 12.
 
 **Finding.** No `log/slog` or `log` usage in non-test code. Output is formatted text in the CLIs.
@@ -270,6 +302,8 @@ Keep a bounded rotation of private, verified snapshots. Preserve the last known 
 ## P2 — Measurement
 
 ### 12. Agent usage and run metrics
+
+- [x] Done
 
 **Dependencies.** Use 11 and the lifecycle events in 17, 20 and 21. Establish measurement coverage before 14–16.
 
@@ -310,6 +344,8 @@ Report coverage alongside cost per accepted task. Count each accepted task once 
 
 ### 13. MCP facade
 
+- [ ] Not done
+
 **Dependencies.** Evaluate separately after 17 and 18 if a client needs this interface.
 
 **Rationale.** A read-only adapter could let other AI clients inspect progress while preserving Go authority.
@@ -319,6 +355,8 @@ Report coverage alongside cost per accepted task. Count each accepted task once 
 **Acceptance.** A standard MCP client can read status and task details, and every write tool is denied.
 
 ### 14. Test-suite runtime
+
+- [x] Done
 
 **Dependencies.** Use the baseline from 2 and timings from 12. Serialize shared test changes with 16.
 
@@ -333,6 +371,8 @@ Report coverage alongside cost per accepted task. Count each accepted task once 
 ## P2 addendum - Planning and latency
 
 ### 15. Planner effort estimation and calibrated ETA
+
+- [x] Done
 
 **Dependencies.** Require measured stage durations and sample coverage from 12. Show ranges with confidence until calibrated.
 
@@ -350,6 +390,8 @@ Report coverage alongside cost per accepted task. Count each accepted task once 
 **Acceptance.** Status shows an ETA range per objective. The recorded estimate error is reported. No code path changes a task's acceptance or kills it based on an estimate.
 
 ### 16. Execution and validation latency reduction
+
+- [x] Done
 
 **Dependencies.** Require stage timings from 12. Coordinate overlapping test changes with 14.
 
@@ -369,6 +411,8 @@ These borrow the parts of a commercial agent cockpit that fit this system, witho
 
 ### 22. Read-only agent dashboard
 
+- [ ] Not done
+
 **Rationale.** An operator tracking several agents needs a live view of each agent's work and recorded metrics. `status --json` already provides a machine-readable projection, so the dashboard can be a client of the existing read model rather than a new control plane.
 
 **Proposal.**
@@ -382,6 +426,8 @@ These borrow the parts of a commercial agent cockpit that fit this system, witho
 
 ### 23. Per-turn checkpoints and rewind
 
+- [ ] Not done
+
 **Rationale.** Task-level worktree isolation is coarse for interactive use. A per-turn checkpoint lets a user inspect or rewind one exchange without losing the accepted result.
 
 **Proposal.**
@@ -394,6 +440,8 @@ These borrow the parts of a commercial agent cockpit that fit this system, witho
 
 ### 24. Broaden provider adapters
 
+- [ ] Not done
+
 **Rationale.** The managed integration currently supports Codex, Claude Code and Gemini CLI, plus enrolled protocol clients.
 
 **Proposal.** Add adapters behind the existing provider interface (for example Cursor or ACP-compatible agents when available), each declaring its capabilities explicitly. Provider names stay informational; selection is capability-based. One shared conformance suite covers every adapter.
@@ -401,6 +449,8 @@ These borrow the parts of a commercial agent cockpit that fit this system, witho
 **Acceptance.** Each adapter passes the shared conformance suite. Unsupported capabilities are declared and refused, never emulated.
 
 ### 25. Optional authenticated remote access
+
+- [ ] Not done
 
 **Rationale.** The default is local Unix sockets. Access from another device is a convenience, not a requirement.
 
