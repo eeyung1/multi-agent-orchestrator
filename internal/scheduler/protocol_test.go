@@ -8,6 +8,22 @@ import (
 	"github.com/eeyung1/multi-agent-orchestrator/internal/objective"
 )
 
+func TestAdvisoryEstimateIsPersistedAndCompared(t *testing.T) {
+	e := &objective.EffortEstimate{P50Minutes: 10, P90Minutes: 20, Basis: "two files", Confidence: "LOW"}
+	task := newTask("o", objective.Task{ID: "t", Feature: "f", Scope: "s", Estimate: e})
+	if task.EstimateP50Minutes != 10 || task.EstimateP90Minutes != 20 || task.EstimateBasis != "two files" || task.EstimateConfidence != "LOW" {
+		t.Fatalf("estimate not persisted: %+v", task)
+	}
+	same := objective.Task{ID: "t", Feature: "f", Scope: "s", Estimate: e}
+	if !sameDefinition(task, same) {
+		t.Fatal("unchanged estimate treated as a different definition")
+	}
+	same.Estimate = nil
+	if sameDefinition(task, same) {
+		t.Fatal("a removed estimate was treated as unchanged")
+	}
+}
+
 func TestProtocolReferenceUsesExistingSchedulerOwnership(t *testing.T) {
 	d := initRepo(t)
 	p := objective.Plan{ID: "objective", Objective: "Implement fixture", Tasks: []objective.Task{{ID: "task", Feature: "fixture", Scope: "fixture"}}}

@@ -80,8 +80,9 @@ type SessionAck struct {
 // identify the participant, including on messages sent by Go to that agent.
 // Identity is an advertisement; Role is explicit Go-issued responsibility;
 // Assignment is a scheduler reference; Detail is untrusted report/reason text.
-// V3 adds typed reasoning requests/proposals; V4 adds bounded worker exchanges.
-// Shape validation grants no execution authority.
+// V3 adds typed reasoning requests/proposals; V4 adds bounded worker exchanges
+// and optional provider-reported usage on worker reports. Shape validation
+// grants no execution authority.
 type Envelope struct {
 	ProtocolVersion  ProtocolVersion     `json:"protocol_version"`
 	Type             MessageType         `json:"type"`
@@ -96,6 +97,7 @@ type Envelope struct {
 	PlanningRequest  *PlanningRequest    `json:"planning_request,omitempty"`
 	PlanningResponse *PlanningResponse   `json:"planning_response,omitempty"`
 	Work             *WorkerMessage      `json:"work,omitempty"`
+	Usage            *Usage              `json:"usage,omitempty"`
 	Acknowledgment   *SessionAck         `json:"acknowledgment,omitempty"`
 }
 
@@ -225,6 +227,16 @@ func (e Envelope) Validate() error {
 	}
 	if requiredDetail || e.Detail != "" {
 		if err := text("detail", e.Detail, 65536); err != nil {
+			return err
+		}
+	}
+	if e.Usage != nil {
+		// Usage is an optional report from an agent, never authority. It rides
+		// only on V4 worker reports so an older reader fails closed on the field.
+		if e.ProtocolVersion != Version4 || (e.Type != WorkerResult && e.Type != WorkerBlocker) {
+			return errors.New("usage is only permitted on v4 worker reports")
+		}
+		if err := e.Usage.Validate(); err != nil {
 			return err
 		}
 	}

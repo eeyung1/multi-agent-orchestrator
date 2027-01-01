@@ -12,7 +12,7 @@ func TestAdmissionRejectsUnsafeAndParallelPlans(t *testing.T) {
 	makeTask := func(id, scope string) Task {
 		return Task{ID: id, Feature: id, Scope: scope, Description: "Implement outcome", AcceptanceCriteria: []string{"Tests pass"}, Validation: []string{"check"}, Capability: "coding"}
 	}
-	for _, scenario := range []string{"duplicate", "unknown", "cycle", "overlap", "traversal", "absolute", "metadata", "unauthorized", "validator", "capability", "symlink", "noncanonical"} {
+	for _, scenario := range []string{"duplicate", "unknown", "cycle", "overlap", "traversal", "absolute", "metadata", "unauthorized", "validator", "capability", "symlink", "noncanonical", "estimate"} {
 		t.Run(scenario, func(t *testing.T) {
 			p := Plan{ID: "plan", Objective: "work", Tasks: []Task{makeTask("a", "src/a"), makeTask("b", "tests/b")}}
 			switch scenario {
@@ -44,6 +44,8 @@ func TestAdmissionRejectsUnsafeAndParallelPlans(t *testing.T) {
 				p.Tasks[0].Scope = "alias/file"
 			case "noncanonical":
 				p.Tasks[0].Scope = "src/../src/a"
+			case "estimate":
+				p.Tasks[0].Estimate = &EffortEstimate{P50Minutes: 30, P90Minutes: 10, Basis: "files", Confidence: "LOW"}
 			}
 			if err := Admit(root, p, policy); err == nil {
 				t.Fatalf("accepted %s", scenario)

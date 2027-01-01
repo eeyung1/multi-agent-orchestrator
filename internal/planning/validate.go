@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -30,7 +31,29 @@ func (p Proposal) Validate() error {
 		if strings.TrimSpace(t.ID) == "" || strings.TrimSpace(t.Feature) == "" || strings.TrimSpace(t.Scope) == "" || seen[t.ID] {
 			return errors.New("invalid Planner task")
 		}
+		if t.Estimate != nil {
+			if err := t.Estimate.Validate(); err != nil {
+				return fmt.Errorf("task %s estimate: %w", t.ID, err)
+			}
+		}
 		seen[t.ID] = true
+	}
+	return nil
+}
+
+// Validate bounds an advisory estimate. A zero p90 is not an estimate.
+func (e EffortEstimate) Validate() error {
+	if e.P90Minutes <= 0 || e.P50Minutes < 0 || e.P50Minutes > e.P90Minutes {
+		return errors.New("effort estimate requires 0 <= p50 <= p90 and a positive p90")
+	}
+	if e.P90Minutes > 60*24*30 {
+		return errors.New("effort estimate exceeds 30 days")
+	}
+	if len(e.Basis) == 0 || len(e.Basis) > 512 || strings.TrimSpace(e.Basis) != e.Basis {
+		return errors.New("effort estimate basis must be 1-512 bytes of canonical text")
+	}
+	if e.Confidence != "LOW" && e.Confidence != "MEDIUM" && e.Confidence != "HIGH" {
+		return errors.New("effort estimate confidence must be LOW, MEDIUM or HIGH")
 	}
 	return nil
 }

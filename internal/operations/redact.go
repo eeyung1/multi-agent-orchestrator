@@ -15,6 +15,16 @@ var authorizationText = regexp.MustCompile(`(?i)\b(?:authorization\s*[:=]\s*)?(?
 var claimText = regexp.MustCompile(`claim-[0-9a-f]{32}`)
 var privateKeyText = regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----`)
 
+// RedactText applies the same textual redaction as the operations view to one
+// string: credential assignments, authorization headers, private keys and claim
+// tokens. It is deliberately not a universal free-text DLP system.
+func RedactText(s string) string {
+	s = privateKeyText.ReplaceAllString(s, "[REDACTED]")
+	s = authorizationText.ReplaceAllString(s, "authorization [REDACTED]")
+	s = credentialText.ReplaceAllString(s, "credential=[REDACTED]")
+	return claimText.ReplaceAllString(s, "[REDACTED]")
+}
+
 // Public types are an allowlist, never aliases of state.Task/Result/Config.
 // Redact known private claims even if echoed into otherwise public free text.
 // Raw validator output, environment/config values, and invitation files are not
@@ -68,10 +78,7 @@ func redact(view Snapshot, s state.Snapshot, extra []string) (Snapshot, error) {
 		switch x := v.(type) {
 		case string:
 			x = replace.Replace(x)
-			x = privateKeyText.ReplaceAllString(x, "[REDACTED]")
-			x = authorizationText.ReplaceAllString(x, "authorization [REDACTED]")
-			x = credentialText.ReplaceAllString(x, "credential=[REDACTED]")
-			return claimText.ReplaceAllString(x, "[REDACTED]")
+			return RedactText(x)
 		case []any:
 			for i := range x {
 				x[i] = walk(x[i])

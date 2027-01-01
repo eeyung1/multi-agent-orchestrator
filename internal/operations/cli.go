@@ -20,7 +20,7 @@ import (
 
 func IsCommand(command string) bool {
 	switch command {
-	case "status", "inspect-agent", "inspect-task", "candidates", "recover-task", "disconnect-agent", "operations-help":
+	case "status", "metrics", "inspect-agent", "inspect-task", "candidates", "recover-task", "disconnect-agent", "operations-help":
 		return true
 	}
 	return false
@@ -50,7 +50,7 @@ func RunWithOptions(ctx context.Context, args []string, out io.Writer, opt Optio
 	}
 	command := args[0]
 	if command == "operations-help" {
-		_, err := fmt.Fprintln(out, "Operations: status [--json] [--watch --interval 2s --updates N], inspect-agent --agent ID [--session ID], inspect-task --objective ID --task ID, candidates --role PLANNER|WORKER, recover-task, disconnect-agent. Use --workspace PATH. Recovery/disconnect require --yes --actor HUMAN --reason TEXT and exact generation/session identity; recovery also requires --writers-stopped. See docs/operations.md.")
+		_, err := fmt.Fprintln(out, "Operations: status [--json] [--watch --interval 2s --updates N] [--handoff], metrics [--json], inspect-agent --agent ID [--session ID], inspect-task --objective ID --task ID, candidates --role PLANNER|WORKER, recover-task, disconnect-agent. Use --workspace PATH. Recovery/disconnect require --yes --actor HUMAN --reason TEXT and exact generation/session identity; recovery also requires --writers-stopped. See docs/operations.md.")
 		return err
 	}
 	f := flag.NewFlagSet(command, flag.ContinueOnError)
@@ -58,6 +58,7 @@ func RunWithOptions(ctx context.Context, args []string, out io.Writer, opt Optio
 	workspace := f.String("workspace", ".", "local workspace")
 	jsonMode := f.Bool("json", false, "structured operations/v1 output")
 	watchMode := f.Bool("watch", false, "read-only cancellable refresh (status only)")
+	handoff := f.Bool("handoff", false, "opt-in read-only handoff/reconciliation report (status only)")
 	interval := f.Duration("interval", 2*time.Second, "watch refresh interval, 250ms to 1h")
 	updates := f.Int("updates", 0, "stop watch after N snapshots; zero means until cancellation")
 	config := f.String("config", "", "optional trusted policy; reads only max_workers for display")
@@ -79,7 +80,7 @@ func RunWithOptions(ctx context.Context, args []string, out io.Writer, opt Optio
 		}
 		return errors.New("invalid operations arguments")
 	}
-	if f.NArg() != 0 || *interval < 250*time.Millisecond || *interval > time.Hour || *updates < 0 || *updates > 10000 || (*watchMode && command != "status") || (!*watchMode && *updates != 0) {
+	if f.NArg() != 0 || *interval < 250*time.Millisecond || *interval > time.Hour || *updates < 0 || *updates > 10000 || (*watchMode && command != "status") || (!*watchMode && *updates != 0) || (*handoff && (command != "status" || *watchMode)) {
 		return errors.New("invalid operations arguments or watch bounds")
 	}
 	if *config != "" {
@@ -115,6 +116,16 @@ func RunWithOptions(ctx context.Context, args []string, out io.Writer, opt Optio
 	if err != nil {
 		return err
 	}
+	if *handoff {
+		h, err := r.Handoff(ctx)
+		if err != nil {
+			return err
+		}
+		if *jsonMode {
+			return WriteJSON(out, h)
+		}
+		return WriteHumanHandoff(out, h)
+	}
 	if *watchMode {
 		return watch(ctx, r.Capture, out, *jsonMode, *interval, *updates, nil)
 	}
@@ -131,6 +142,12 @@ func RunWithOptions(ctx context.Context, args []string, out io.Writer, opt Optio
 			return WriteJSON(out, v)
 		}
 		return WriteHuman(out, v)
+	case "metrics":
+		m := projectMetrics(v)
+		if *jsonMode {
+			return WriteJSON(out, m)
+		}
+		return WriteHumanMetrics(out, m)
 	case "inspect-agent":
 		if *agent == "" {
 			return errors.New("inspect-agent requires --agent")

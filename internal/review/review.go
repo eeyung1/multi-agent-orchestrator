@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/eeyung1/multi-agent-orchestrator/internal/agentprotocol"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/coordination"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/enrollment"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/repository"
@@ -18,7 +19,9 @@ type ResultInput struct {
 	Workspace, ObjectiveID, TaskID, SessionID, Token, Branch, Worktree, Validation string
 	ValidatedHead                                                                  string
 	AssignmentGeneration                                                           uint64
+	ValidationDurationMS                                                           int64
 	Artifacts, Blockers, Limitations                                               []string
+	Usage                                                                          *agentprotocol.Usage
 }
 type Package struct {
 	Objective state.Objective      `json:"objective"`
@@ -63,7 +66,7 @@ func Collect(in ResultInput) (state.ResultRecord, error) {
 			return state.ResultRecord{}, errors.New("validated result session has not completed")
 		}
 	}
-	rec := state.ResultRecord{ID: fmt.Sprintf("%s::%s::%d", in.ObjectiveID, in.TaskID, in.AssignmentGeneration), ObjectiveID: in.ObjectiveID, TaskID: in.TaskID, SessionID: in.SessionID, AssignmentGeneration: in.AssignmentGeneration, Branch: branch, HeadSHA: head, Validation: in.Validation, Artifacts: in.Artifacts, Blockers: in.Blockers, Limitations: in.Limitations, RecordedUTC: time.Now().UTC().Format(time.RFC3339)}
+	rec := state.ResultRecord{ID: fmt.Sprintf("%s::%s::%d", in.ObjectiveID, in.TaskID, in.AssignmentGeneration), ObjectiveID: in.ObjectiveID, TaskID: in.TaskID, SessionID: in.SessionID, AssignmentGeneration: in.AssignmentGeneration, Branch: branch, HeadSHA: head, Validation: in.Validation, Usage: in.Usage, Artifacts: in.Artifacts, Blockers: in.Blockers, Limitations: in.Limitations, RecordedUTC: time.Now().UTC().Format(time.RFC3339)}
 	err = store.Update("ORCHESTRATOR", "collect-result", func(s *state.Snapshot) error {
 		if s.Objectives[in.ObjectiveID].AuthorizedBy != "" && in.ValidatedHead == "" {
 			return errors.New("managed objectives require controller-recorded exact-head validation")
@@ -87,9 +90,19 @@ func Collect(in ResultInput) (state.ResultRecord, error) {
 		}
 		if old, ok := s.Results[rec.ID]; ok && old.HeadSHA != rec.HeadSHA {
 			return errors.New("result generation already recorded with different head")
+		} else if ok && rec.Usage == nil {
+			// Reconciliation may re-collect the same revision without usage;
+			// never erase evidence that was already recorded.
+			rec.Usage = old.Usage
 		}
-		if err := s.CheckWorkerResult(t, time.Now().UTC()); err != nil {
+		now := time.Now().UTC()
+		if err := s.CheckWorkerResult(t, now); err != nil {
 			return err
+		}
+		if t.WorkerDispatch != nil {
+			// The dispatch identity is the enrolled attempt identity; it links
+			// the collected result to the dispatch/usage history.
+			rec.DispatchID = t.WorkerDispatch.Correlation.DispatchID
 		}
 		s.Results[rec.ID] = rec
 		t.ResultID = rec.ID
@@ -98,10 +111,11 @@ func Collect(in ResultInput) (state.ResultRecord, error) {
 		if t.WorkerDispatch != nil {
 			d := *t.WorkerDispatch
 			d.Phase = "FINISHED"
+			d.FinishedUTC = now.Format(time.RFC3339)
 			t.WorkerDispatch = &d
-			if s.CheckWorkerSession(d, time.Now().UTC(), state.AgentBusy) == nil {
+			if s.CheckWorkerSession(d, now, state.AgentBusy) == nil {
 				a := s.AgentRegistry.Sessions[d.SessionID]
-				a.Status, a.StateReason, a.StateChangedAt = state.AgentReady, "worker_result_validated", time.Now().UTC()
+				a.Status, a.StateReason, a.StateChangedAt = state.AgentReady, "worker_result_validated", now
 				s.AgentRegistry.ObservedAt = a.StateChangedAt
 				s.AgentRegistry.Sessions[d.SessionID] = a
 			}

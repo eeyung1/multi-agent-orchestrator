@@ -9,6 +9,7 @@ import (
 	"io"
 	"reflect"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -45,6 +46,7 @@ func uniqueValue(d *json.Decoder, depth int, target reflect.Type) error {
 		target = target.Elem()
 	}
 	keys := map[string]bool{}
+	usedFields := map[string]bool{} // struct fields claimed (case-insensitive)
 	for d.More() {
 		var child reflect.Type
 		if delim == '{' {
@@ -61,16 +63,27 @@ func uniqueValue(d *json.Decoder, depth int, target reflect.Type) error {
 			if target != nil && target.Kind() == reflect.Map {
 				child = target.Elem()
 			} else if target != nil && target.Kind() == reflect.Struct {
-				for i := 0; i < target.NumField(); i++ {
-					field := target.Field(i)
-					tag := strings.Split(field.Tag.Get("json"), ",")[0]
-					if tag == "" {
-						tag = field.Name
+				fields := fieldsOf(target)
+				var matched *jsonField
+				if field, ok := fields.exact[name]; ok {
+					matched = &field
+				} else {
+					// Preserve EqualFold semantics for non-ASCII or differently
+					// cased keys, matching the first declared field.
+					for i := range fields.list {
+						if strings.EqualFold(name, fields.list[i].name) {
+							matched = &fields.list[i]
+							break
+						}
 					}
-					if field.PkgPath == "" && tag != "-" && strings.EqualFold(name, tag) {
-						name, child = tag, field.Type
-						break
+				}
+				if matched != nil {
+					name, child = matched.name, matched.typ
+					lower := strings.ToLower(matched.name)
+					if usedFields[lower] {
+						return errors.New("duplicate JSON object key")
 					}
+					usedFields[lower] = true
 				}
 			}
 			if keys[name] {
@@ -86,4 +99,43 @@ func uniqueValue(d *json.Decoder, depth int, target reflect.Type) error {
 	}
 	_, err = d.Token()
 	return err
+}
+
+// jsonField is one exported, tagged struct field.
+type jsonField struct {
+	name string
+	typ  reflect.Type
+}
+
+// structFieldSet is cached per reflect.Type: exact lookup for the common path,
+// declaration-order list to preserve EqualFold's first-match behavior.
+type structFieldSet struct {
+	exact map[string]jsonField
+	list  []jsonField
+}
+
+var fieldCache sync.Map // reflect.Type -> *structFieldSet
+
+func fieldsOf(t reflect.Type) *structFieldSet {
+	if cached, ok := fieldCache.Load(t); ok {
+		return cached.(*structFieldSet)
+	}
+	set := &structFieldSet{exact: make(map[string]jsonField, t.NumField())}
+	for i := 0; i < t.NumField(); i++ {
+		field := t.Field(i)
+		tag := strings.Split(field.Tag.Get("json"), ",")[0]
+		if tag == "" {
+			tag = field.Name
+		}
+		if field.PkgPath != "" || tag == "-" {
+			continue
+		}
+		entry := jsonField{name: tag, typ: field.Type}
+		if _, exists := set.exact[tag]; !exists {
+			set.exact[tag] = entry
+		}
+		set.list = append(set.list, entry)
+	}
+	actual, _ := fieldCache.LoadOrStore(t, set)
+	return actual.(*structFieldSet)
 }

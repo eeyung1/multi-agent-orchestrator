@@ -51,15 +51,25 @@ func Observe(primary string, tasks map[string]state.Task) (Observation, error) {
 	}
 	o.Present = true
 	seen := map[string]bool{}
+	section := ""
 	for _, line := range strings.Split(string(data), "\n") {
 		trim := strings.TrimSpace(line)
+		if strings.HasPrefix(trim, "## ") {
+			section = strings.ToLower(trim)
+			continue
+		}
+		// Validate only the tables this package owns. Other planner tables
+		// (for example the Feature Backlog) legitimately have other shapes.
+		if !strings.Contains(section, "active agent") && !strings.Contains(section, "claim") {
+			continue
+		}
 		if strings.HasPrefix(trim, "|") && strings.Trim(trim, "| -:\t") != "" {
 			cells := strings.Split(trim, "|")
 			if len(cells) != 7 && len(cells) != 9 {
 				return o, errors.New("malformed operational table row")
 			}
 		}
-		p := strings.Split(strings.TrimSpace(line), "|")
+		p := strings.Split(trim, "|")
 		if len(p) != 9 || strings.TrimSpace(p[1]) == "Agent/session ID" || strings.Trim(strings.TrimSpace(p[1]), "-: ") == "" {
 			continue
 		}

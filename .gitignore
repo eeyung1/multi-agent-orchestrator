@@ -24,3 +24,7 @@ htmlcov/
 .vscode/
 .idea/
 *.egg-info/
+
+# local build output
+bin/
+coverage.out

@@ -115,6 +115,7 @@ func validatorCommand(mode string) execution.Command {
 }
 
 func TestTrustedValidationFilesystemBoundary(t *testing.T) {
+	slowIntegration(t)
 	for _, tc := range []struct {
 		mode, blocker string
 		clean         bool

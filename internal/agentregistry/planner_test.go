@@ -258,7 +258,7 @@ func TestPlannerConcurrentSelectionPersistsSingleWinner(t *testing.T) {
 	if err := f.registry.StopPlanner(bound.RunID, bound.BindingID, "human cancelled request"); err != nil {
 		t.Fatal(err)
 	}
-	if err := reopened.AcceptPlannerResponse(Ref{bound.AgentID, bound.SessionID, bound.Generation}, agentprotocol.PlanningResponse{Correlation: c, Proposal: proposal()}); err == nil {
+	if err := reopened.AcceptPlannerResponse(Ref{AgentID: bound.AgentID, SessionID: bound.SessionID, Generation: bound.Generation}, agentprotocol.PlanningResponse{Correlation: c, Proposal: proposal()}); err == nil {
 		t.Fatal("cancelled request accepted")
 	}
 }

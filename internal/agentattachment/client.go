@@ -121,6 +121,10 @@ func (c *Client) call(ctx context.Context, kind agentprotocol.MessageType) error
 
 // receive is the sole reader for this client. Bounded mailboxes fail closed on
 // unsolicited/flooded messages; no protocol queue can grow without limit.
+//
+// The reader is rooted at the client's lifetime, not at a request: Close closes
+// the transport (unblocking Receive) and waits on done. Callers that need
+// cancellation call Close.
 func (c *Client) receive() {
 	defer close(c.done)
 	for {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/eeyung1/multi-agent-orchestrator/internal/controller"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/execution"
+	"github.com/eeyung1/multi-agent-orchestrator/internal/fsutil"
 	"github.com/eeyung1/multi-agent-orchestrator/internal/providers"
 )
 
@@ -151,19 +152,10 @@ func savePolicy(savePath string, c controller.Config, overwrite bool) error {
 		return err
 	}
 	if !overwrite {
-		f, err := os.OpenFile(savePath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-		if err != nil {
+		if err := fsutil.AtomicCreate(savePath, b, 0o600); err != nil {
 			return fmt.Errorf("save policy without overwriting existing files: %w", err)
 		}
-		_, writeErr := f.Write(b)
-		if writeErr == nil {
-			writeErr = f.Sync()
-		}
-		closeErr := f.Close()
-		if writeErr != nil {
-			return writeErr
-		}
-		return closeErr
+		return nil
 	}
 	info, err := os.Lstat(savePath)
 	if err != nil {
@@ -172,28 +164,7 @@ func savePolicy(savePath string, c controller.Config, overwrite bool) error {
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("existing trusted policy is not a regular file")
 	}
-	f, err := os.CreateTemp(dir, ".planner-policy-*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	defer os.Remove(tmp)
-	if err := f.Chmod(0600); err != nil {
-		f.Close()
-		return err
-	}
-	if _, err := f.Write(b); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp, savePath)
+	return fsutil.AtomicWrite(savePath, b, 0o600)
 }
 
 func preparationPolicy(reader *bufio.Reader, out io.Writer, workspace string, c *controller.Config) error {

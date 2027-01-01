@@ -12,6 +12,7 @@ import (
 
 type Task = planning.Task
 type Plan = planning.Plan
+type EffortEstimate = planning.EffortEstimate
 
 func Validate(primary string, plan Plan) error {
 	if strings.TrimSpace(plan.ID) == "" || strings.TrimSpace(plan.Objective) == "" {
@@ -28,6 +29,11 @@ func Validate(primary string, plan Plan) error {
 		scope, err := state.CanonicalScope(primary, t.Scope)
 		if err != nil {
 			return fmt.Errorf("task %s scope: %w", t.ID, err)
+		}
+		if t.Estimate != nil {
+			if err := t.Estimate.Validate(); err != nil {
+				return fmt.Errorf("task %s estimate: %w", t.ID, err)
+			}
 		}
 		t.Scope = scope
 		seen[t.ID] = t

@@ -70,6 +70,8 @@ type WorkerContext struct {
 	Instructions []recon.File         `json:"repository_instructions"`
 	Dependencies []state.ResultRecord `json:"prerequisite_results,omitempty"`
 	Feedback     string               `json:"previous_attempt_feedback,omitempty"`
+	// Budget is advisory measurement, never authority over the task.
+	Budget *BudgetAdvisory `json:"budget_advisory,omitempty"`
 }
 
 func Admit(workspace string, plan objective.Plan, c Config, r recon.Report, human string) error {
@@ -451,6 +453,9 @@ func execute(ctx context.Context, primary string, plan objective.Plan, a schedul
 			wc.Dependencies = append(wc.Dependencies, s.Results[t.ResultID])
 		}
 	}
+	if t, ok := s.Tasks[plan.ID+"::"+a.Task.ID]; ok {
+		wc.Budget = advisoryLease(s, t)
+	}
 	b, _ := json.Marshal(wc)
 	args := make([]string, len(w.Args))
 	for i, arg := range w.Args {
@@ -506,6 +511,7 @@ func execute(ctx context.Context, primary string, plan objective.Plan, a schedul
 		return err
 	}
 	var evidence []string
+	var validationDuration time.Duration
 	for index, name := range a.Task.Validation {
 		req.Command = c.Validators[name]
 		req.RedactArguments = false
@@ -525,13 +531,14 @@ func execute(ctx context.Context, primary string, plan objective.Plan, a schedul
 			return nil
 		}
 		result, err := execution.Run(req)
+		validationDuration += result.Duration
 		if err != nil {
 			if restored != "" {
-				return fmt.Errorf("validation %s failed: %w; %s", name, err, restored)
+				return fmt.Errorf("validation %s failed after %s (exit %d): %w; %s", name, result.Duration.Round(time.Millisecond), result.ExitCode, err, restored)
 			}
-			return fmt.Errorf("validation %s failed: %w", name, err)
+			return fmt.Errorf("validation %s failed after %s (exit %d): %w", name, result.Duration.Round(time.Millisecond), result.ExitCode, err)
 		}
-		evidence = append(evidence, fmt.Sprintf("%s %s: PASS\n%s", name, commandDisplay(req.Command), result.Output))
+		evidence = append(evidence, fmt.Sprintf("%s %s: PASS (%s, exit %d)\n%s", name, commandDisplay(req.Command), result.Duration.Round(time.Millisecond), result.ExitCode, result.Output))
 		if restored != "" {
 			evidence = append(evidence, restored)
 		}
@@ -542,6 +549,7 @@ func execute(ctx context.Context, primary string, plan objective.Plan, a schedul
 	in := input(primary, plan.ID, task)
 	in.ValidatedHead = boundary.Head
 	in.Validation = strings.Join(evidence, "\n")
+	in.ValidationDurationMS = validationDuration.Milliseconds()
 	if a.WorkerDispatch != nil {
 		s, err := scheduler.Read(primary)
 		if err != nil {
@@ -618,7 +626,12 @@ func dependencyBase(primary, objectiveID, base string, t objective.Task, s state
 	return "", "Prerequisite branches are divergent. The human integration authority must reconcile them before this task can run; Planner will not merge them."
 }
 func input(workspace, objectiveID string, t state.Task) review.ResultInput {
-	return review.ResultInput{Workspace: workspace, ObjectiveID: objectiveID, TaskID: t.ID, SessionID: t.SessionID, Token: t.Token, Branch: t.Branch, Worktree: t.Worktree, AssignmentGeneration: t.AssignmentGeneration}
+	in := review.ResultInput{Workspace: workspace, ObjectiveID: objectiveID, TaskID: t.ID, SessionID: t.SessionID, Token: t.Token, Branch: t.Branch, Worktree: t.Worktree, AssignmentGeneration: t.AssignmentGeneration}
+	if t.WorkerDispatch != nil {
+		// Carry only what the agent actually reported; nil stays unknown.
+		in.Usage = t.WorkerDispatch.Usage
+	}
+	return in
 }
 func digest(v any) string {
 	b, _ := json.Marshal(v)

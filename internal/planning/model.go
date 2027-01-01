@@ -28,15 +28,25 @@ type Report struct {
 }
 
 type Task struct {
-	ID                 string   `json:"id"`
-	Feature            string   `json:"feature"`
-	Scope              string   `json:"scope"`
-	DependsOn          []string `json:"depends_on,omitempty"`
-	Priority           int      `json:"priority,omitempty"`
-	Description        string   `json:"description,omitempty"`
-	AcceptanceCriteria []string `json:"acceptance_criteria,omitempty"`
-	Validation         []string `json:"validation,omitempty"`
-	Capability         string   `json:"capability,omitempty"`
+	ID                 string          `json:"id"`
+	Feature            string          `json:"feature"`
+	Scope              string          `json:"scope"`
+	DependsOn          []string        `json:"depends_on,omitempty"`
+	Priority           int             `json:"priority,omitempty"`
+	Description        string          `json:"description,omitempty"`
+	AcceptanceCriteria []string        `json:"acceptance_criteria,omitempty"`
+	Validation         []string        `json:"validation,omitempty"`
+	Capability         string          `json:"capability,omitempty"`
+	Estimate           *EffortEstimate `json:"estimate,omitempty"`
+}
+
+// EffortEstimate is an advisory range, never a deadline. It cannot change
+// acceptance criteria and no code path may kill or truncate a task from it.
+type EffortEstimate struct {
+	P50Minutes int    `json:"p50_minutes"`
+	P90Minutes int    `json:"p90_minutes"`
+	Basis      string `json:"basis"`
+	Confidence string `json:"confidence"` // LOW, MEDIUM or HIGH
 }
 
 type Plan struct {

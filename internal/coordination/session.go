@@ -246,12 +246,10 @@ func sessionClaimRows(data []byte, sessionID string) (map[int]string, error) {
 	for i, line := range strings.Split(string(data), "\n") {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "## ") {
-			if trimmed == "## Atomic Claims" {
-				active = true
-			}
+			active = trimmed == "## Atomic Claims"
 			continue
 		}
-		if !active || !strings.HasPrefix(trimmed, "|") {
+		if !strings.HasPrefix(trimmed, "|") {
 			continue
 		}
 		if trimmed == "| Token | Agent/session ID | Feature | Scope | Claimed UTC |" || strings.Trim(trimmed, "| -:\t") == "" {
@@ -266,7 +264,12 @@ func sessionClaimRows(data []byte, sessionID string) (map[int]string, error) {
 			}
 		}
 		if len(parts) != 7 || strings.TrimSpace(parts[0]) != "" || strings.TrimSpace(parts[6]) != "" {
-			return nil, fmt.Errorf("malformed claim row at line %d", i+1)
+			// Other planner tables (for example the Feature Backlog) may follow
+			// the claims table. Only the claims section itself is strict.
+			if active {
+				return nil, fmt.Errorf("malformed claim row at line %d", i+1)
+			}
+			continue
 		}
 		for _, field := range parts[1:6] {
 			if strings.TrimSpace(field) == "" {
