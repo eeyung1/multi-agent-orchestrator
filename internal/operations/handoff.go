@@ -281,6 +281,20 @@ func redactHandoff(h Handoff) Handoff {
 	for _, s := range h.Sessions {
 		addSecret(s.BranchWorktree)
 	}
+	// Markdown backlog fields (acceptance criteria, validation, scope,
+	// feature, status, claimant, dependencies) are free-text from the
+	// planner ledger and are not safe to display publicly. Sanitize every
+	// displayed backlog cell with the credential/claim/authorization
+	// redactors.
+	for i := range h.PlannerBacklog {
+		row := &h.PlannerBacklog[i]
+		row.AcceptanceCriteria = RedactText(row.AcceptanceCriteria)
+		row.Validation = RedactText(row.Validation)
+		row.Scope = RedactText(row.Scope)
+		row.Feature = RedactText(row.Feature)
+		row.ClaimedBy = RedactText(row.ClaimedBy)
+		row.DependsOn = redactList(row.DependsOn)
+	}
 	keys := make([]string, 0, len(secrets))
 	for k := range secrets {
 		keys = append(keys, k)
@@ -352,6 +366,15 @@ func flattenPairs(keys []string) []string {
 		pairs = append(pairs, k, "[REDACTED]")
 	}
 	return pairs
+}
+
+// redactList applies RedactText to each element of a string slice.
+func redactList(items []string) []string {
+	out := make([]string, len(items))
+	for i, v := range items {
+		out[i] = RedactText(v)
+	}
+	return out
 }
 
 func readBoundedRegular(path string, limit int64) ([]byte, string, error) {
@@ -548,23 +571,43 @@ func parseOperationalSessions(data []byte, tasks []Task) ([]OperationalSession, 
 		if len(cells) < 5 || isSeparatorRow(cells) {
 			continue
 		}
+		// In the claims section, rows with fewer than 7 cells are claim rows;
+		// 7-cell rows are legacy session rows placed directly under the
+		// "Atomic Claims" heading. Both are handled below.
 		if inClaims {
 			if strings.EqualFold(cells[0], "Token") {
 				continue
+			}
+			// 7-cell session-shaped rows directly under Atomic Claims are
+			// legacy operational session rows (activation may have appended
+			// them there). They are recovered as sessions, not as claims.
+			if len(cells) == 7 && !strings.EqualFold(cells[0], "Agent/session ID") {
+				status := cells[2]
+				switch status {
+				case "ACTIVE", "WORKING", "BLOCKED", "HANDOFF", "COMPLETE":
+					diagnostics = append(diagnostics, fmt.Sprintf("legacy session row at line %d found directly under Atomic Claims", i+1))
+					sessions = append(sessions, OperationalSession{
+						SessionID: cells[0], Role: cells[1], Status: status, Feature: cells[4],
+						BranchWorktree: cells[5], HasClaim: claims[cells[0]], StructuredAssignment: assigned[cells[0]],
+					})
+					continue
+				default:
+					diagnostics = append(diagnostics, fmt.Sprintf("claims row at line %d is not session-shaped; kept as a claim", i+1))
+					if cells[1] != "" {
+						claims[cells[1]] = true
+					}
+					continue
+				}
 			}
 			if len(cells) >= 2 && cells[1] != "" {
 				claims[cells[1]] = true
 			}
 			continue
 		}
-		// Session rows can appear in any section (activation may append them
-		// after Atomic Claims). Parse every 7-cell row that matches the
-		// session-table format, not just rows under "Active Agents".
-		if len(cells) != 7 || strings.EqualFold(cells[0], "Agent/session ID") {
+		// Session rows outside the claims section: recovered when they land in
+		// the Active Agents table, or diagnosed (not dropped) when misplaced.
+		if len(cells) != 7 || strings.EqualFold(cells[0], "Agent/session ID") || strings.EqualFold(cells[0], "Token") {
 			continue
-		}
-		if !strings.Contains(section, "active agent") {
-			diagnostics = append(diagnostics, fmt.Sprintf("session row at line %d appears outside the Active Agents section", i+1))
 		}
 		status := cells[2]
 		switch status {
@@ -572,6 +615,9 @@ func parseOperationalSessions(data []byte, tasks []Task) ([]OperationalSession, 
 		default:
 			diagnostics = append(diagnostics, fmt.Sprintf("operational session at line %d has unknown status", i+1))
 			continue
+		}
+		if !strings.Contains(section, "active agent") {
+			diagnostics = append(diagnostics, fmt.Sprintf("session row at line %d appears outside the Active Agents section", i+1))
 		}
 		sessions = append(sessions, OperationalSession{
 			SessionID: cells[0], Role: cells[1], Status: status, Feature: cells[4],

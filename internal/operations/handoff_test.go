@@ -237,7 +237,13 @@ func TestHandoffRedactsPrivatePathsAndTokens(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	writeLedger(t, f.root, mixedLedger)
+	// Seed the Markdown backlog with a fictional token in the Validation
+	// column (the audit fixture) and an absolute path in Acceptance.
+	ledgerWithMarker := mixedLedger
+	if !strings.Contains(ledgerWithMarker, "FICTIONAL_MARKER") {
+		ledgerWithMarker += "\n| M | marker | m/ | Blocked | - | None | EY only | token=FICTIONAL_MARKER\n"
+	}
+	writeLedger(t, f.root, ledgerWithMarker)
 	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
 	rh, err := Open(f.root, Options{Now: func() time.Time { return now }})
 	if err != nil {
@@ -262,6 +268,9 @@ func TestHandoffRedactsPrivatePathsAndTokens(t *testing.T) {
 	if strings.Contains(jsonOut, "sk-live-fake") {
 		t.Fatalf("JSON exposed fictional secret: %s", jsonOut)
 	}
+	if strings.Contains(jsonOut, "FICTIONAL_MARKER") {
+		t.Fatalf("JSON exposed Markdown backlog validation marker: %s", jsonOut)
+	}
 	if strings.Contains(jsonOut, claimToken) {
 		t.Fatalf("JSON exposed claim token: %s", jsonOut)
 	}
@@ -279,6 +288,9 @@ func TestHandoffRedactsPrivatePathsAndTokens(t *testing.T) {
 	}
 	if strings.Contains(humanOut, "sk-live-fake") {
 		t.Fatalf("human output exposed fictional secret: %s", humanOut)
+	}
+	if strings.Contains(humanOut, "FICTIONAL_MARKER") {
+		t.Fatalf("human output exposed Markdown backlog validation marker: %s", humanOut)
 	}
 	// Worktree should show as redacted but not empty (assigned state preserved).
 	foundTask := false
@@ -303,20 +315,14 @@ func TestHandoffFindsSessionsAppendedAfterAtomicClaims(t *testing.T) {
 
 | Agent/session ID | Role | Status | Heartbeat UTC | Feature | Branch/worktree | Claim reference |
 | --- | --- | --- | --- | --- | --- | --- |
+| sess-2 | backend | WORKING | now | auth | - | tok-1 |
 
 ## Atomic Claims
 
 | Token | Agent/session ID | Feature | Scope | Claimed UTC |
 | --- | --- | --- | --- | --- |
 | tok-1 | sess-2 | auth | internal/auth/ | now |
-
-## Feature Backlog
-
-| # | Feature | Scope | Status | Claimed By | Depends On | Acceptance Criteria | Validation |
-|---|---|---|---|---|---|---|---|
-| 1 | auth | internal/auth/ | Unclaimed | - | - | works | go test |
-
-| sess-3 | backend | WORKING | now | metrics | agent/metrics @ .agent-worktrees/metrics | -
+| sess-3 | backend | WORKING | now | metrics | agent/metrics @ .agent-worktrees/metrics | - |
 `
 
 	writeLedger(t, f.root, ledger)
@@ -328,21 +334,37 @@ func TestHandoffFindsSessionsAppendedAfterAtomicClaims(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(h.Sessions) != 1 {
-		t.Fatalf("expected 1 session (sess-3 appended after Atomic Claims), got %d: %+v", len(h.Sessions), h.Sessions)
+	// The session row appended directly under Atomic Claims is recovered.
+	if len(h.Sessions) != 2 {
+		t.Fatalf("expected 2 sessions (sess-2 in Active Agents and sess-3 under Atomic Claims), got %d: %+v", len(h.Sessions), h.Sessions)
 	}
-	if h.Sessions[0].SessionID != "sess-3" {
-		t.Fatalf("expected sess-3, got %s", h.Sessions[0].SessionID)
+	byID := map[string]OperationalSession{}
+	for _, s := range h.Sessions {
+		byID[s.SessionID] = s
 	}
-	// Should have a diagnostic about the session outside Active Agents.
+	sess2, ok := byID["sess-2"]
+	if !ok {
+		t.Fatalf("expected sess-2 to be preserved: %+v", h.Sessions)
+	}
+	if !sess2.HasClaim {
+		t.Fatalf("expected claim row tok-1 for sess-2 to be preserved: %+v", sess2)
+	}
+	sess3, ok := byID["sess-3"]
+	if !ok {
+		t.Fatalf("expected sess-3 to be recovered: %+v", h.Sessions)
+	}
+	if sess3.HasClaim {
+		t.Fatalf("sess-3 should not inherit another session's claim: %+v", sess3)
+	}
+	// A legacy placement is diagnosed, not silently dropped.
 	foundDiag := false
 	for _, d := range h.Diagnostics {
-		if strings.Contains(d, "outside the Active Agents section") {
+		if strings.Contains(d, "Atomic Claims") {
 			foundDiag = true
 		}
 	}
 	if !foundDiag {
-		t.Fatalf("expected diagnostic about session outside Active Agents: %v", h.Diagnostics)
+		t.Fatalf("expected a diagnostic about the legacy session placement: %v", h.Diagnostics)
 	}
 }
 

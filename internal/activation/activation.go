@@ -83,10 +83,11 @@ func Activate(workspace, agent, role string) (Result, error) {
 
 // PublishSession appends the operational session row under the coordination
 // lock. It is idempotent: an existing row for the session is left unchanged.
-// The session must be registered in structured state before publication;
-// unknown or mismatched sessions are rejected without writes.
+// The session must be registered in structured state with the requested role
+// and an eligible lifecycle state before publication; mismatches are rejected
+// without writes.
 func PublishSession(primary, repositoryID, session, role string) error {
-	store, err := state.Open(primary, repositoryID)
+	store, err := openReadOnly(primary, repositoryID)
 	if err != nil {
 		return err
 	}
@@ -94,8 +95,15 @@ func PublishSession(primary, repositoryID, session, role string) error {
 	if err != nil {
 		return err
 	}
-	if _, exists := snap.Sessions[session]; !exists {
+	reg, exists := snap.Sessions[session]
+	if !exists {
 		return fmt.Errorf("session %s is not registered in authoritative state", session)
+	}
+	if reg.Role != role {
+		return fmt.Errorf("session %s is registered as role %q, not %q; publication refused", session, reg.Role, role)
+	}
+	if reg.State != "ACTIVE" && reg.State != "ACTIVE_PENDING_PUBLICATION" {
+		return fmt.Errorf("session %s is in lifecycle state %q and is not eligible for operational publication", session, reg.State)
 	}
 
 	lock := filepath.Join(primary, lockDir)
@@ -123,14 +131,67 @@ func PublishSession(primary, repositoryID, session, role string) error {
 	if err != nil {
 		return err
 	}
-	for _, line := range strings.Split(string(data), "\n") {
-		parts := strings.Split(strings.TrimSpace(line), "|")
-		if len(parts) == 9 && strings.TrimSpace(parts[1]) == session {
-			return nil
+	lines := strings.Split(string(data), "\n")
+	// Find the end of the table under the Active Agents section: the last
+	// consecutive row/separator line before the next non-table content.
+	activeAgentsEnd := len(lines)
+	inActiveAgents := false
+	for i, line := range lines {
+		trim := strings.TrimSpace(line)
+		if strings.HasPrefix(trim, "## ") {
+			sec := strings.ToLower(trim)
+			if sec == "## active agents" {
+				inActiveAgents = true
+				continue
+			}
+			if inActiveAgents {
+				inActiveAgents = false
+			}
+		}
+		if inActiveAgents {
+			if strings.HasPrefix(trim, "|") || trim == "" {
+				activeAgentsEnd = i + 1
+			} else {
+				break
+			}
 		}
 	}
-	line := fmt.Sprintf("| %s | %s | ACTIVE | %s | activation | - | structured-state |\n", session, role, time.Now().UTC().Format(time.RFC3339))
-	return appendFile(meeting, line)
+	hasRow := func(role string) bool {
+		for _, line := range lines {
+			parts := strings.Split(strings.TrimSpace(line), "|")
+			// A 7-column session row splits into 9 pipe-delimited cells; the
+			// agent/session ID is the first cell, the role the second.
+			if len(parts) == 9 && strings.TrimSpace(parts[1]) == session &&
+				(role == "" || strings.TrimSpace(parts[2]) == role) {
+				return true
+			}
+		}
+		return false
+	}
+	// Idempotency: an existing row for this session is left unchanged.
+	if hasRow(role) {
+		return nil
+	}
+	// Reject a stale row for the same session under a different role without
+	// writing a second one.
+	if hasRow("") {
+		return fmt.Errorf("session %s already has an operational row under a different role; manual reconciliation required", session)
+	}
+	line := fmt.Sprintf("| %s | %s | ACTIVE | %s | activation | - | structured-state |", session, role, time.Now().UTC().Format(time.RFC3339))
+	// Insert at the end of the Active Agents table so the row stays inside
+	// the section; fall back to appending when the file has no such table.
+	newLines := make([]string, 0, len(lines)+1)
+	newLines = append(newLines, lines[:activeAgentsEnd]...)
+	newLines = append(newLines, line)
+	newLines = append(newLines, lines[activeAgentsEnd:]...)
+	return os.WriteFile(meeting, []byte(strings.Join(newLines, "\n")), 0o600)
+}
+
+// openReadOnly opens authoritative state without initializing, migrating or
+// writing anything. It is used by publication retries so a refusal can never
+// create or upgrade state in an unenrolled or legacy workspace.
+func openReadOnly(primary, repositoryID string) (*state.Store, error) {
+	return state.OpenReadOnly(primary, repositoryID)
 }
 
 func sessionID(agent string) (string, error) {

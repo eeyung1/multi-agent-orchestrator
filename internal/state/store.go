@@ -518,6 +518,35 @@ func (s *Store) withLock(fn func() error) error {
 	return fn()
 }
 
+// OpenReadOnly opens authoritative state without initializing, migrating or
+// writing anything. It fails when state is absent, belongs to a different
+// repository, or is on an older schema that would require migration. It is used
+// by publication retries so a refusal can never create or upgrade state in an
+// unenrolled or legacy workspace.
+func OpenReadOnly(primary, repositoryID string) (*Store, error) {
+	primary, err := filepath.Abs(primary)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(repositoryID) == "" {
+		return nil, errors.New("repository identity is required")
+	}
+	dir := filepath.Join(primary, "multi-agent-orchestrator")
+	path := filepath.Join(dir, stateFile)
+	if _, err = os.ReadFile(path); err != nil {
+		return nil, fmt.Errorf("authoritative state is not available for a read-only lookup: %w", err)
+	}
+	store := &Store{primary: primary, repositoryID: repositoryID, dir: dir, path: path}
+	snap, err := store.read(false)
+	if err != nil {
+		return nil, fmt.Errorf("authoritative state is not readable read-only: %w", err)
+	}
+	if snap.Authority.RepositoryID != repositoryID {
+		return nil, fmt.Errorf("state belongs to different repository: %s", snap.Authority.RepositoryID)
+	}
+	return store, nil
+}
+
 func legacyOperationalState(dir string) (bool, string, error) {
 	path := filepath.Join(dir, "agentmeeting.md")
 	data, err := os.ReadFile(path)
